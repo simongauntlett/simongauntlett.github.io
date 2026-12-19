@@ -1,0 +1,1149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CIE Chromaticity Diagram & 3D Colour Volumes</title>
+    <!-- Tailwind CSS for modern styling -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <!-- Three.js for 3D Colour Volume Rendering -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 font-sans min-h-screen p-4 md:p-6">
+
+    <div class="max-w-7xl mx-auto">
+        <header class="mb-6 border-b border-slate-700 pb-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div>
+                <h1 id="diagram-title" class="text-3xl font-bold tracking-tight text-white">CIE 1931 Chromaticity Diagram</h1>
+                <p id="diagram-subtitle" class="text-slate-400 mt-1">Interactive Colour space mapper with Rec. 709, DCI-P3, Rec. 2020, custom HEX plotting, and interactive zoom.</p>
+            </div>
+            <!-- Space Model Switcher -->
+            <div class="bg-slate-800 p-1.5 rounded-xl border border-slate-700 flex gap-1.5 self-start md:self-auto flex-wrap">
+                <button id="btn-cie1931" class="px-3 py-2 rounded-lg text-xs md:text-sm font-semibold bg-blue-600 text-white transition-all shadow-sm">CIE 1931 (xy)</button>
+                <button id="btn-ucs" class="px-3 py-2 rounded-lg text-xs md:text-sm font-semibold text-slate-400 hover:text-white transition-all">CIE 1976 UCS (u'v')</button>
+                <button id="btn-3d" class="px-3 py-2 rounded-lg text-xs md:text-sm font-semibold text-slate-400 hover:text-white transition-all">3D ICtCp Volume</button>
+                <button id="btn-lab3d" class="px-3 py-2 rounded-lg text-xs md:text-sm font-semibold text-slate-400 hover:text-white transition-all">3D CIELAB Space</button>
+            </div>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            
+            <!-- Sidebar Controls -->
+            <div class="lg:col-span-1 bg-slate-800 p-6 rounded-2xl shadow-xl flex flex-col gap-6 h-fit border border-slate-700">
+                
+                <!-- Gamut Toggles -->
+                <div>
+                    <h2 class="text-lg font-semibold mb-3 text-slate-200">Standard Gamuts</h2>
+                    <div class="flex flex-col gap-2.5">
+                        <label class="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" id="toggle-rec709" class="w-4 h-4 rounded text-green-600 bg-slate-900 border-slate-600 focus:ring-green-500" checked>
+                            <span class="text-sm font-medium">Rec. 709 / sRGB</span>
+                        </label>
+                        <label class="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" id="toggle-dcip3" class="w-4 h-4 rounded text-amber-600 bg-slate-900 border-slate-600 focus:ring-amber-500" checked>
+                            <span class="text-sm font-medium">DCI-P3</span>
+                        </label>
+                        <label class="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" id="toggle-rec2020" class="w-4 h-4 rounded text-purple-600 bg-slate-900 border-slate-600 focus:ring-purple-500" checked>
+                            <span class="text-sm font-medium">Rec. 2020</span>
+                        </label>
+                    </div>
+                </div>
+
+                <hr class="border-slate-700">
+
+                <!-- 2D Background Toggle -->
+                <div>
+                    <h2 class="text-lg font-semibold mb-3 text-slate-200">Diagram Appearance</h2>
+                    <label class="flex items-center gap-3 cursor-pointer">
+                        <input type="checkbox" id="toggle-bg" class="w-4 h-4 rounded text-blue-600 bg-slate-900 border-slate-600 focus:ring-blue-500" checked>
+                        <span class="text-sm font-medium">Show Colour Gradient Background</span>
+                    </label>
+                </div>
+
+                <hr class="border-slate-700">
+
+                <!-- Spreadsheet / CSV Uploader (HEX) -->
+                <div>
+                    <h2 class="text-lg font-semibold mb-2 text-slate-200">Custom Colours (HEX)</h2>
+                    <p class="text-xs text-slate-400 mb-3">Upload CSV containing: <code class="bg-slate-900 px-1 py-0.5 rounded text-slate-300">name, hex</code></p>
+                    
+                    <input type="file" id="csv-file-input" accept=".csv" class="block w-full text-sm text-slate-400
+                        file:mr-4 file:py-2 file:px-4
+                        file:rounded-xl file:border-0
+                        file:text-sm file:font-semibold
+                        file:bg-blue-600 file:text-white
+                        hover:file:bg-blue-700 cursor-pointer mb-3"/>
+                </div>
+
+                <hr class="border-slate-700">
+
+                <!-- Spreadsheet / CSV Uploader (Lab) -->
+                <div>
+                    <h2 class="text-lg font-semibold mb-2 text-slate-200">Custom Colours (Lab)[cite: 1]</h2>
+                    <p class="text-xs text-slate-400 mb-3">Upload CSV containing: <code class="bg-slate-900 px-1 py-0.5 rounded text-slate-300">name, L, a, b</code>[cite: 1]</p>
+                    
+                    <input type="file" id="csv-lab-file-input" accept=".csv" class="block w-full text-sm text-slate-400
+                        file:mr-4 file:py-2 file:px-4
+                        file:rounded-xl file:border-0
+                        file:text-sm file:font-semibold
+                        file:bg-indigo-600 file:text-white
+                        hover:file:bg-indigo-700 cursor-pointer mb-3"/>
+
+                    <!-- Label Display Toggles -->
+                    <div class="flex flex-col gap-2 mt-4 bg-slate-900/50 p-3 rounded-xl border border-slate-700/50">
+                        <span class="text-xs font-medium text-slate-300 mb-1">Custom Point Labels:</span>
+                        <label class="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" id="show-name" class="w-4 h-4 rounded text-blue-600 bg-slate-900 border-slate-600 focus:ring-blue-500" checked>
+                            <span class="text-xs">Show Name</span>
+                        </label>
+                        <label class="flex items-center gap-3 cursor-pointer">
+                            <input type="checkbox" id="show-hex" class="w-4 h-4 rounded text-blue-600 bg-slate-900 border-slate-600 focus:ring-blue-500" checked>
+                            <span class="text-xs">Show Values</span>
+                        </label>
+                    </div>
+                    
+                    <button id="clear-custom" class="w-full mt-3 py-2 px-4 bg-slate-700 hover:bg-slate-600 text-sm font-medium rounded-xl transition-colors">
+                        Clear Custom Points
+                    </button>
+                </div>
+
+                <hr class="border-slate-700">
+
+                <!-- View Controls -->
+                <div>
+                    <div class="flex justify-between items-center mb-2">
+                        <h2 class="text-lg font-semibold text-slate-200">View Control</h2>
+                        <span id="zoom-level-text" class="text-xs bg-slate-700 px-2 py-0.5 rounded text-slate-300 font-mono">1.0x</span>
+                    </div>
+                    <p id="view-instruction" class="text-xs text-slate-400 mb-3">Scroll mouse wheel over canvas to zoom, or drag canvas to pan when zoomed in.</p>
+                    <button id="reset-view" class="w-full py-2 px-4 bg-slate-700 hover:bg-slate-600 text-sm font-medium rounded-xl transition-colors">
+                        Reset View
+                    </button>
+                </div>
+            </div>
+
+            <!-- Main Display Area -->
+            <div class="lg:col-span-3 bg-slate-800 p-4 rounded-2xl shadow-xl flex items-center justify-center border border-slate-700 relative overflow-hidden">
+                <div class="relative w-full aspect-square max-w-[700px] cursor-grab active:cursor-grabbing flex items-center justify-center" id="canvas-container">
+                    <canvas id="cieCanvas" class="w-full h-full rounded-lg absolute inset-0"></canvas>
+                    <div id="three-container" class="w-full h-full rounded-lg absolute inset-0 hidden"></div>
+                    <!-- Tooltip Overlay -->
+                    <div id="point-tooltip" class="absolute hidden pointer-events-none bg-slate-900/90 border border-slate-700 px-3 py-1.5 rounded-lg shadow-xl text-xs z-20 backdrop-blur-sm">
+                        <div id="tooltip-name" class="font-bold text-white"></div>
+                        <div id="tooltip-hex" class="text-slate-400 font-mono"></div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        let currentMode = 'cie1931'; // 'cie1931', 'ucs', '3d', or 'lab3d'
+
+        const gamuts = {
+            rec709: {
+                name: "Rec. 709 / sRGB",
+                color: "#22c55e",
+                threeColor: 0x22c55e,
+                peakNit: 100,
+                r: [0.640, 0.330], g: [0.300, 0.600], b: [0.150, 0.060],
+                toXYZ: [
+                    [0.4124564, 0.3575761, 0.1804375],
+                    [0.2126729, 0.7151522, 0.0721750],
+                    [0.0193339, 0.1191920, 0.9503041]
+                ]
+            },
+            dcip3: {
+                name: "DCI-P3",
+                color: "#f59e0b",
+                threeColor: 0xf59e0b,
+                peakNit: 1000,
+                r: [0.680, 0.320], g: [0.265, 0.690], b: [0.150, 0.060],
+                toXYZ: [
+                    [0.4865709, 0.2656676, 0.1982227],
+                    [0.2289748, 0.6917385, 0.0792869],
+                    [0.0000000, 0.0451134, 1.0439444]
+                ]
+            },
+            rec2020: {
+                name: "Rec. 2020",
+                color: "#a855f7",
+                threeColor: 0xa855f7,
+                peakNit: 10000,
+                r: [0.708, 0.292], g: [0.170, 0.797], b: [0.131, 0.046],
+                toXYZ: [
+                    [0.6369580, 0.1446169, 0.1688809],
+                    [0.2627001, 0.6779980, 0.0593019],
+                    [0.0000000, 0.0280726, 1.0609850]
+                ]
+            }
+        };
+
+        const spectralLocus = [
+            {w: 380, x: 0.1741, y: 0.0050}, {w: 390, x: 0.1738, y: 0.0049},
+            {w: 400, x: 0.1733, y: 0.0049}, {w: 410, x: 0.1726, y: 0.0048},
+            {w: 420, x: 0.1714, y: 0.0051}, {w: 430, x: 0.1689, y: 0.0069},
+            {w: 440, x: 0.1644, y: 0.0109}, {w: 450, x: 0.1566, y: 0.0177},
+            {w: 460, x: 0.1440, y: 0.0297}, {w: 470, x: 0.1241, y: 0.0578},
+            {w: 480, x: 0.0913, y: 0.1327}, {w: 490, x: 0.0454, y: 0.2950},
+            {w: 500, x: 0.0082, y: 0.5384}, {w: 510, x: 0.0139, y: 0.7502},
+            {w: 520, x: 0.0743, y: 0.8338}, {w: 530, x: 0.1547, y: 0.8059},
+            {w: 540, x: 0.2296, y: 0.7543}, {w: 550, x: 0.3016, y: 0.6923},
+            {w: 560, x: 0.3731, y: 0.6245}, {w: 570, x: 0.4441, y: 0.5547},
+            {w: 580, x: 0.5125, y: 0.4866}, {w: 590, x: 0.5752, y: 0.4242},
+            {w: 600, x: 0.6270, y: 0.3725}, {w: 610, x: 0.6658, y: 0.3340},
+            {w: 620, x: 0.6915, y: 0.3083}, {w: 630, x: 0.7079, y: 0.2920},
+            {w: 640, x: 0.7190, y: 0.2809}, {w: 650, x: 0.7260, y: 0.2740},
+            {w: 660, x: 0.7300, y: 0.2700}, {w: 670, x: 0.7320, y: 0.2680},
+            {w: 680, x: 0.7334, y: 0.2666}, {w: 690, x: 0.7344, y: 0.2656},
+            {w: 700, x: 0.7347, y: 0.2653}
+        ];
+
+        let customDataPoints = [];
+        let renderedPoints2D = [];
+        let customMeshes3D = [];
+        let bgCanvas = document.createElement('canvas');
+        let bgGenerated = false;
+
+        let zoomScale = 1.0;
+        let panX = 0.0;
+        let panY = 0.0;
+        let isDragging = false;
+        let startDragX = 0;
+        let startDragY = 0;
+
+        const canvas = document.getElementById('cieCanvas');
+        const container = document.getElementById('canvas-container');
+        const threeContainer = document.getElementById('three-container');
+        const tooltip = document.getElementById('point-tooltip');
+        const tooltipName = document.getElementById('tooltip-name');
+        const tooltipHex = document.getElementById('tooltip-hex');
+        const ctx = canvas.getContext('2d');
+
+        let scene, camera, renderer, controls, raycaster, mouse, threeInitialized = false;
+
+        function xyToUv(x, y) {
+            let denom = -2 * x + 12 * y + 3;
+            if (denom === 0) return [0, 0];
+            return [(4 * x) / denom, (9 * y) / denom];
+        }
+
+        function uvToXy(u, v) {
+            let denom = 6 * u - 16 * v + 12;
+            if (denom === 0) return [0.3127, 0.3290];
+            return [(9 * u) / denom, (4 * v) / denom];
+        }
+
+        function getCoords(x, y) {
+            if (currentMode === 'ucs') return xyToUv(x, y);
+            return [x, y];
+        }
+
+        function toPixelX(val, width) {
+            const maxVal = currentMode === 'ucs' ? 0.65 : 0.85;
+            let base = 50 + (val / maxVal) * (width - 80);
+            return base * zoomScale + panX;
+        }
+
+        function toPixelY(val, height) {
+            const maxVal = currentMode === 'ucs' ? 0.65 : 0.85;
+            let base = height - (50 + (val / maxVal) * (height - 80));
+            return base * zoomScale + panY;
+        }
+
+        function xyToHex(x, y, Y = 1.0) {
+            if (y === 0) return '#000000';
+            let X = (x * Y) / y;
+            let Z = ((1 - x - y) * Y) / y;
+
+            let r = X *  3.2404542 - Y * 1.5371385 - Z * 0.4985314;
+            let g = X * -0.9692660 + Y * 1.8760108 + Z * 0.0415560;
+            let b = X *  0.0556434 - Y * 0.2040259 + Z * 1.0572252;
+
+            let maxVal = Math.max(r, g, b, 1.0);
+            r /= maxVal; g /= maxVal; b /= maxVal;
+
+            let gamma = val => {
+                val = Math.max(0, Math.min(1, val));
+                return val <= 0.0031308 ? 25.5 * val : 1.055 * Math.pow(val, 1.0 / 2.4) - 0.055;
+            };
+
+            let hr = Math.round(gamma(r) * 255).toString(16).padStart(2, '0');
+            let hg = Math.round(gamma(g) * 255).toString(16).padStart(2, '0');
+            let hb = Math.round(gamma(b) * 255).toString(16).padStart(2, '0');
+
+            return `#${hr}${hg}${hb}`;
+        }
+
+        function hexToXy(hex) {
+            let r = parseInt(hex.slice(1, 3), 16) / 255;
+            let g = parseInt(hex.slice(3, 5), 16) / 255;
+            let b = parseInt(hex.slice(5, 7), 16) / 255;
+
+            r = r > 0.04045 ? Math.pow((r + 0.055) / 1.055, 2.4) : r / 12.92;
+            g = g > 0.04045 ? Math.pow((g + 0.055) / 1.055, 2.4) : g / 12.92;
+            b = b > 0.04045 ? Math.pow((b + 0.055) / 1.055, 2.4) : b / 12.92;
+
+            let X = r * 0.4124564 + g * 0.3575761 + b * 0.1804375;
+            let Y = r * 0.2126729 + g * 0.7151522 + b * 0.0721750;
+            let Z = r * 0.0193339 + g * 0.1191920 + b * 0.9503041;
+
+            let sum = X + Y + Z;
+            if (sum === 0) return [0.3127, 0.3290, 1.0];
+            return [X / sum, Y / sum, Y];
+        }
+
+        function labToXyAndHex(L, a, b) {
+            const Xn = 0.95047;
+            const Yn = 1.00000;
+            const Zn = 1.08883;
+
+            let fy = (L + 16) / 116;
+            let fx = a / 500 + fy;
+            let fz = fy - b / 200;
+
+            let xVal = Math.pow(fx, 3) > 0.008856 ? Math.pow(fx, 3) : (116 * fx - 16) / 903.3;
+            let yVal = L > (903.3 * 0.008856) ? Math.pow((L + 16) / 116, 3) : L / 903.3;
+            let zVal = Math.pow(fz, 3) > 0.008856 ? Math.pow(fz, 3) : (116 * fz - 16) / 903.3;
+
+            let X = xVal * Xn;
+            let Y = yVal * Yn;
+            let Z = zVal * Zn;
+
+            let sum = X + Y + Z;
+            let x = sum === 0 ? 0.3127 : X / sum;
+            let y = sum === 0 ? 0.3290 : Y / sum;
+
+            let displayHex = xyToHex(x, y, Math.max(0.01, Math.min(1.0, Y)));
+            return { x, y, hex: displayHex, X, Y, Z };
+        }
+
+        function rgbToLab(r, g, b) {
+            r = r > 0.04045 ? Math.pow((r + 0.055) / 1.055, 2.4) : r / 12.92;
+            g = g > 0.04045 ? Math.pow((g + 0.055) / 1.055, 2.4) : g / 12.92;
+            b = b > 0.04045 ? Math.pow((b + 0.055) / 1.055, 2.4) : b / 12.92;
+
+            let X = (r * 0.4124564 + g * 0.3575761 + b * 0.1804375) / 0.95047;
+            let Y = (r * 0.2126729 + g * 0.7151522 + b * 0.0721750) / 1.00000;
+            let Z = (r * 0.0193339 + g * 0.1191920 + b * 0.9503041) / 1.08883;
+
+            let f = t => t > 0.008856 ? Math.cbrt(t) : (7.787 * t) + (16 / 116);
+            let fx = f(X), fy = f(Y), fz = f(Z);
+
+            return [
+                (116 * fy) - 16, // L* [0, 100]
+                500 * (fx - fy), // a* [-128, 127]
+                200 * (fy - fz)  // b* [-128, 127]
+            ];
+        }
+
+        function rgbToIctcpWithPeak(r, g, b, peakNits, matrix) {
+            let L = matrix[0][0]*r + matrix[0][1]*g + matrix[0][2]*b;
+            let M = matrix[1][0]*r + matrix[1][1]*g + matrix[1][2]*b;
+            let S = matrix[2][0]*r + matrix[2][1]*g + matrix[2][2]*b;
+
+            let absL = Math.max(0, L) * peakNits;
+            let absM = Math.max(0, M) * peakNits;
+            let absS = Math.max(0, S) * peakNits;
+
+            let pq = (val) => {
+                let normVal = val / 10000.0;
+                let m1 = 1305 / 8192;
+                let m2 = 2523 / 32;
+                let c1 = 107 / 128;
+                let c2 = 2413 / 128;
+                let c3 = 2392 / 128;
+                let p = Math.pow(Math.max(0, normVal), m1);
+                return Math.pow((c1 + c2 * p) / (1 + c3 * p), m2);
+            };
+
+            let Lp = pq(absL);
+            let Mp = pq(absM);
+            let Sp = pq(absS);
+
+            let I  = 0.5 * Lp + 0.5 * Mp;
+            let Ct = 1.661 * Lp - 1.616 * Mp + 0.045 * Sp;
+            let Cp = 0.162 * Lp + 0.162 * Mp - 0.324 * Sp;
+
+            return [I, Ct, Cp];
+        }
+
+        function createHorseshoePath(context, w, h) {
+            context.beginPath();
+            if (spectralLocus.length === 0) return;
+
+            let pts = spectralLocus.map(pt => {
+                let [c1, c2] = getCoords(pt.x, pt.y);
+                return { x: toPixelX(c1, w), y: toPixelY(c2, h) };
+            });
+
+            context.moveTo(pts[0].x, pts[0].y);
+
+            for (let i = 0; i < pts.length - 1; i++) {
+                let p0 = pts[i === 0 ? 0 : i - 1];
+                let p1 = pts[i];
+                let p2 = pts[i + 1];
+                let p3 = pts[i + 2 < pts.length ? i + 2 : pts.length - 1];
+
+                let cp1x = p1.x + (p2.x - p0.x) / 6;
+                let cp1y = p1.y + (p2.y - p0.y) / 6;
+                let cp2x = p2.x - (p3.x - p1.x) / 6;
+                let cp2y = p2.y - (p3.y - p1.y) / 6;
+
+                context.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y);
+            }
+
+            let first = pts[0];
+            context.lineTo(first.x, first.y);
+            context.closePath();
+        }
+
+        function generateBackgroundTexture(w, h) {
+            bgCanvas.width = w;
+            bgCanvas.height = h;
+            let bCtx = bgCanvas.getContext('2d');
+
+            let step = 3;
+            const maxVal = currentMode === 'ucs' ? 0.65 : 0.85;
+
+            for (let px = 0; px < w; px += step) {
+                for (let py = 0; py < h; py += step) {
+                    let pX = ((px - 50) / (w - 80)) * maxVal;
+                    let pY = ((h - py - 50) / (h - 80)) * maxVal;
+
+                    let x, y;
+                    if (currentMode === 'ucs') {
+                        let xy = uvToXy(pX, pY);
+                        x = xy[0]; y = xy[1];
+                    } else {
+                        x = pX; y = pY;
+                    }
+
+                    let hex = xyToHex(x, y);
+                    bCtx.fillStyle = hex;
+                    bCtx.fillRect(px, py, step, step);
+                }
+            }
+            bgGenerated = true;
+        }
+
+        function drawDiagram() {
+            if (currentMode === '3d' || currentMode === 'lab3d') return;
+
+            const displayW = container.clientWidth;
+            const displayH = container.clientHeight;
+            
+            canvas.width = displayW * window.devicePixelRatio;
+            canvas.height = displayH * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+
+            ctx.clearRect(0, 0, displayW, displayH);
+
+            const showBg = document.getElementById('toggle-bg').checked;
+
+            if (showBg) {
+                if (!bgGenerated) {
+                    generateBackgroundTexture(displayW, displayH);
+                }
+
+                ctx.save();
+                createHorseshoePath(ctx, displayW, displayH);
+                ctx.clip();
+                ctx.drawImage(bgCanvas, panX, panY, displayW * zoomScale, displayH * zoomScale);
+                ctx.restore();
+            }
+
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+            ctx.lineWidth = 1;
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '10px sans-serif';
+
+            const maxGrid = currentMode === 'ucs' ? 0.6 : 0.8;
+            const gridStep = 0.1;
+
+            for (let val = 0.0; val <= maxGrid; val += gridStep) {
+                let px = toPixelX(val, displayW);
+                let py = toPixelY(val, displayH);
+
+                ctx.beginPath();
+                ctx.moveTo(px, toPixelY(0, displayH));
+                ctx.lineTo(px, toPixelY(maxGrid + 0.05, displayH));
+                ctx.stroke();
+                ctx.fillText(val.toFixed(1), px - 10, toPixelY(0, displayH) + 15);
+
+                ctx.beginPath();
+                ctx.moveTo(toPixelX(0, displayW), py);
+                ctx.lineTo(toPixelX(maxGrid + 0.05, displayW), py);
+                ctx.stroke();
+                ctx.fillText(val.toFixed(1), toPixelX(0, displayW) - 25, py + 4);
+            }
+
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            createHorseshoePath(ctx, displayW, displayH);
+            ctx.stroke();
+
+            if (currentMode === 'cie1931') {
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 9px sans-serif';
+                spectralLocus.forEach(pt => {
+                    if (pt.w % 20 === 0) {
+                        let [c1, c2] = getCoords(pt.x, pt.y);
+                        let px = toPixelX(c1, displayW);
+                        let py = toPixelY(c2, displayH);
+                        ctx.fillText(`${pt.w}nm`, px + 4, py - 4);
+                    }
+                });
+            }
+
+            if (document.getElementById('toggle-rec709').checked) drawGamut(gamuts.rec709, displayW, displayH);
+            if (document.getElementById('toggle-dcip3').checked) drawGamut(gamuts.dcip3, displayW, displayH);
+            if (document.getElementById('toggle-rec2020').checked) drawGamut(gamuts.rec2020, displayW, displayH);
+
+            const showName = document.getElementById('show-name').checked;
+            const showHex = document.getElementById('show-hex').checked;
+
+            renderedPoints2D = [];
+            customDataPoints.forEach(item => {
+                let [c1, c2] = getCoords(item.x, item.y);
+                let px = toPixelX(c1, displayW);
+                let py = toPixelY(c2, displayH);
+
+                renderedPoints2D.push({ px, py, item });
+
+                ctx.beginPath();
+                ctx.arc(px, py, Math.max(4, 6 / Math.sqrt(zoomScale)), 0, 2 * Math.PI);
+                ctx.fillStyle = item.hex;
+                ctx.fill();
+
+                let labelParts = [];
+                if (showName) labelParts.push(item.name);
+                if (showHex) labelParts.push(item.labelVal || item.hex);
+
+                if (labelParts.length > 0) {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = 'bold 11px sans-serif';
+                    ctx.fillText(labelParts.join(' '), px + 8, py + 4);
+                }
+            });
+
+            document.getElementById('zoom-level-text').innerText = `${zoomScale.toFixed(1)}x`;
+        }
+
+        function drawGamut(gamut, w, h) {
+            ctx.beginPath();
+            let [r1, r2] = getCoords(gamut.r[0], gamut.r[1]);
+            let [g1, g2] = getCoords(gamut.g[0], gamut.g[1]);
+            let [b1, b2] = getCoords(gamut.b[0], gamut.b[1]);
+
+            let rx = toPixelX(r1, w), ry = toPixelY(r2, h);
+            let gx = toPixelX(g1, w), gy = toPixelY(g2, h);
+            let bx = toPixelX(b1, w), by = toPixelY(b2, h);
+
+            ctx.moveTo(rx, ry);
+            ctx.lineTo(gx, gy);
+            ctx.lineTo(bx, by);
+            ctx.closePath();
+
+            ctx.strokeStyle = gamut.color;
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+
+            ctx.fillStyle = gamut.color;
+            ctx.font = 'bold 11px sans-serif';
+            ctx.fillText(gamut.name, rx + 6, ry - 6);
+        }
+
+        function createTextSprite(message) {
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            context.font = 'Bold 24px sans-serif';
+            const metrics = context.measureText(message);
+            const textWidth = metrics.width;
+
+            canvas.width = textWidth + 16;
+            canvas.height = 40;
+
+            context.font = 'Bold 24px sans-serif';
+            context.fillStyle = 'rgba(15, 23, 42, 0.75)';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+
+            context.fillStyle = '#ffffff';
+            context.textAlign = 'center';
+            context.textBaseline = 'middle';
+            context.fillText(message, canvas.width / 2, canvas.height / 2);
+
+            const texture = new THREE.CanvasTexture(canvas);
+            const spriteMaterial = new THREE.SpriteMaterial({ map: texture, depthTest: false });
+            const sprite = new THREE.Sprite(spriteMaterial);
+            
+            const scaleFactor = 0.00045;
+            sprite.scale.set(canvas.width * scaleFactor, canvas.height * scaleFactor, 1);
+            return sprite;
+        }
+
+        function init3DScene() {
+            if (threeInitialized) return;
+            threeInitialized = true;
+
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+            camera.position.set(0.6, 0.5, 0.8);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            threeContainer.appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(2, 4, 3);
+            scene.add(directionalLight);
+
+            update3DContent();
+
+            function animate() {
+                requestAnimationFrame(animate);
+                if (currentMode === '3d' || currentMode === 'lab3d') {
+                    controls.update();
+                    renderer.render(scene, camera);
+                }
+            }
+            animate();
+        }
+
+        function createIctcpMesh(gamutKey) {
+            const g = gamuts[gamutKey];
+
+            const corners = [
+                [0,0,0], [1,0,0], [1,1,0], [0,1,0],
+                [0,0,1], [1,0,1], [1,1,1], [0,1,1]
+            ];
+
+            const positions = [];
+            const colors = [];
+            const indices = [];
+            let vertexCounter = 0;
+
+            function lerpVector(p00, p10, p01, p11, u, v) {
+                let x = (1-u)*(1-v)*p00[0] + u*(1-v)*p10[0] + (1-u)*v*p01[0] + u*v*p11[0];
+                let y = (1-u)*(1-v)*p00[1] + u*(1-v)*p10[1] + (1-u)*v*p01[1] + u*v*p11[1];
+                let z = (1-u)*(1-v)*p00[2] + u*(1-v)*p10[2] + (1-u)*v*p01[2] + u*v*p11[2];
+                return [x, y, z];
+            }
+
+            const cubeFaces = [
+                [0, 1, 2, 3], [4, 5, 6, 7], 
+                [0, 4, 5, 1], [1, 5, 6, 2], 
+                [2, 6, 7, 3], [3, 7, 4, 0]
+            ];
+
+            cubeFaces.forEach(face => {
+                let p00 = corners[face[0]], p10 = corners[face[1]], p11 = corners[face[2]], p01 = corners[face[3]];
+                
+                const steps = 4;
+                for (let i = 0; i < steps; i++) {
+                    for (let j = 0; j < steps; j++) {
+                        let u0 = i / steps, u1 = (i + 1) / steps;
+                        let v0 = j / steps, v1 = (j + 1) / steps;
+
+                        let subP = [
+                            lerpVector(p00, p10, p01, p11, u0, v0),
+                            lerpVector(p00, p10, p01, p11, u1, v0),
+                            lerpVector(p00, p10, p01, p11, u1, v1),
+                            lerpVector(p00, p10, p01, p11, u0, v1)
+                        ];
+
+                        subP.forEach((sp) => {
+                            let ic = rgbToIctcpWithPeak(sp[0], sp[1], sp[2], g.peakNit, g.toXYZ);
+                            positions.push(ic[1] * 1.8, (ic[0] * 1.2) / 3 - 0.2, ic[2] * 1.8);
+                            colors.push(sp[0], sp[1], sp[2]);
+                        });
+
+                        indices.push(vertexCounter, vertexCounter + 1, vertexCounter + 2);
+                        indices.push(vertexCounter, vertexCounter + 2, vertexCounter + 3);
+                        vertexCounter += 4;
+                    }
+                }
+            });
+
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            geometry.setIndex(indices);
+            geometry.computeVertexNormals();
+
+            const material = new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.6,
+                side: THREE.DoubleSide,
+                roughness: 0.4
+            });
+
+            const mesh = new THREE.Mesh(geometry, material);
+            const wireframeGeo = new THREE.WireframeGeometry(geometry);
+            const wireframeMat = new THREE.LineBasicMaterial({ color: g.threeColor, linewidth: 1 });
+            const wireframe = new THREE.LineSegments(wireframeGeo, wireframeMat);
+            mesh.add(wireframe);
+
+            return mesh;
+        }
+
+        function createLabMesh(gamutKey) {
+            const g = gamuts[gamutKey];
+
+            const corners = [
+                [0,0,0], [1,0,0], [1,1,0], [0,1,0],
+                [0,0,1], [1,0,1], [1,1,1], [0,1,1]
+            ];
+
+            const positions = [];
+            const colors = [];
+            const indices = [];
+            let vertexCounter = 0;
+
+            function lerpVector(p00, p10, p01, p11, u, v) {
+                let x = (1-u)*(1-v)*p00[0] + u*(1-v)*p10[0] + (1-u)*v*p01[0] + u*v*p11[0];
+                let y = (1-u)*(1-v)*p00[1] + u*(1-v)*p10[1] + (1-u)*v*p01[1] + u*v*p11[1];
+                let z = (1-u)*(1-v)*p00[2] + u*(1-v)*p10[2] + (1-u)*v*p01[2] + u*v*p11[2];
+                return [x, y, z];
+            }
+
+            const cubeFaces = [
+                [0, 1, 2, 3], [4, 5, 6, 7], 
+                [0, 4, 5, 1], [1, 5, 6, 2], 
+                [2, 6, 7, 3], [3, 7, 4, 0]
+            ];
+
+            cubeFaces.forEach(face => {
+                let p00 = corners[face[0]], p10 = corners[face[1]], p11 = corners[face[2]], p01 = corners[face[3]];
+                
+                const steps = 4;
+                for (let i = 0; i < steps; i++) {
+                    for (let j = 0; j < steps; j++) {
+                        let u0 = i / steps, u1 = (i + 1) / steps;
+                        let v0 = j / steps, v1 = (j + 1) / steps;
+
+                        let subP = [
+                            lerpVector(p00, p10, p01, p11, u0, v0),
+                            lerpVector(p00, p10, p01, p11, u1, v0),
+                            lerpVector(p00, p10, p01, p11, u1, v1),
+                            lerpVector(p00, p10, p01, p11, u0, v1)
+                        ];
+
+                        subP.forEach((sp) => {
+                            let lab = rgbToLab(sp[0], sp[1], sp[2]);
+                            // Map coordinates to Three.js space matching the Lab scale: a* and b* on X/Z, L* on Y centered at L*=50
+                            positions.push(lab[2] / 120, (lab[0] - 50) / 80, lab[1] / 120);
+                            colors.push(sp[0], sp[1], sp[2]);
+                        });
+
+                        indices.push(vertexCounter, vertexCounter + 1, vertexCounter + 2);
+                        indices.push(vertexCounter, vertexCounter + 2, vertexCounter + 3);
+                        vertexCounter += 4;
+                    }
+                }
+            });
+
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            geometry.setIndex(indices);
+            geometry.computeVertexNormals();
+
+            const material = new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.6,
+                side: THREE.DoubleSide,
+                roughness: 0.4
+            });
+
+            const mesh = new THREE.Mesh(geometry, material);
+            const wireframeGeo = new THREE.WireframeGeometry(geometry);
+            const wireframeMat = new THREE.LineBasicMaterial({ color: g.threeColor, linewidth: 1 });
+            const wireframe = new THREE.LineSegments(wireframeGeo, wireframeMat);
+            mesh.add(wireframe);
+
+            return mesh;
+        }
+
+        // Integrated Lab Axes Helper Function based on Source 2 logic mapped to Three.js space
+        function addLabAxesHelper() {
+            const createAxisLine = (p1, p2, color) => {
+                const material = new THREE.LineBasicMaterial({ color: color, linewidth: 2 });
+                const geometry = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+                return new THREE.Line(geometry, material);
+            };
+
+            // L* axis (Lightness from 0 to 100 mapped vertically, centered around L*=50)
+            scene.add(createAxisLine(new THREE.Vector3(0, -0.625, 0), new THREE.Vector3(0, 0.625, 0), 0x2ecc71));
+            
+            // a* axis (-128 to 127 mapped to Z axis)
+            scene.add(createAxisLine(new THREE.Vector3(0, 0, -1.06), new THREE.Vector3(0, 0, 1.06), 0xe74c3c));
+
+            // b* axis (-128 to 127 mapped to X axis)
+            scene.add(createAxisLine(new THREE.Vector3(-1.06, 0, 0), new THREE.Vector3(1.06, 0, 0), 0x3498db));
+
+            // Add axis label sprites
+            const lSprite = createTextSprite("L* (100)");
+            lSprite.position.set(0, 0.68, 0);
+            scene.add(lSprite);
+
+            const aSprite = createTextSprite("a*");
+            aSprite.position.set(0, 0, 1.12);
+            scene.add(aSprite);
+
+            const bSprite = createTextSprite("b*");
+            bSprite.position.set(1.12, 0, 0);
+            scene.add(bSprite);
+        }
+
+        function update3DContent() {
+            if (!threeInitialized) return;
+
+            const toRemove = [];
+            scene.children.forEach(child => {
+                if (child.isMesh || child.isLine || child.isPoints || child.isGroup || child.isSprite) {
+                    toRemove.push(child);
+                }
+            });
+            toRemove.forEach(obj => scene.remove(obj));
+            customMeshes3D = [];
+
+            if (currentMode === 'lab3d') {
+                if (document.getElementById('toggle-rec709').checked) scene.add(createLabMesh('rec709'));
+                if (document.getElementById('toggle-dcip3').checked) scene.add(createLabMesh('dcip3'));
+                if (document.getElementById('toggle-rec2020').checked) scene.add(createLabMesh('rec2020'));
+                
+                // Add the custom CIELAB axes helper from source 2
+                addLabAxesHelper();
+            } else {
+                if (document.getElementById('toggle-rec709').checked) scene.add(createIctcpMesh('rec709'));
+                if (document.getElementById('toggle-dcip3').checked) scene.add(createIctcpMesh('dcip3'));
+                if (document.getElementById('toggle-rec2020').checked) scene.add(createIctcpMesh('rec2020'));
+            }
+
+            const showName = document.getElementById('show-name').checked;
+            const showHex = document.getElementById('show-hex').checked;
+
+            customDataPoints.forEach(item => {
+                let X = item.X !== undefined ? item.X : (item.x * item.Y) / item.y;
+                let Y = item.Y !== undefined ? item.Y : 1.0;
+                let Z = item.Z !== undefined ? item.Z : ((1 - item.x - item.y) * Y) / item.y;
+
+                let r = X *  3.2404542 - Y * 1.5371385 - Z * 0.4985314;
+                let g = X * -0.9692660 + Y * 1.8760108 + Z * 0.0415560;
+                let b = X *  0.0556434 - Y * 0.2040259 + Z * 1.0572252;
+
+                r = Math.max(0, Math.min(1, r));
+                g = Math.max(0, Math.min(1, g));
+                b = Math.max(0, Math.min(1, b));
+
+                let posX, posY, posZ;
+
+                if (currentMode === 'lab3d') {
+                    let lab = rgbToLab(r, g, b);
+                    posX = lab[2] / 120;
+                    posY = (lab[0] - 50) / 80;
+                    posZ = lab[1] / 120;
+                } else {
+                    let [I, Ct, Cp] = rgbToIctcpWithPeak(r, g, b, gamuts.rec709.peakNit, gamuts.rec709.toXYZ);
+                    posX = Ct * 1.8;
+                    posY = (I * 1.2) / 3 - 0.2;
+                    posZ = Cp * 1.8;
+                }
+
+                const sphereGeo = new THREE.SphereGeometry(0.015, 16, 16);
+                const mat = new THREE.MeshBasicMaterial({ color: item.hex });
+                const mesh = new THREE.Mesh(sphereGeo, mat);
+                mesh.position.set(posX, posY, posZ);
+                mesh.userData = { item };
+                scene.add(mesh);
+                customMeshes3D.push(mesh);
+
+                let labelParts = [];
+                if (showName) labelParts.push(item.name);
+                if (showHex) labelParts.push(item.labelVal || item.hex);
+
+                if (labelParts.length > 0) {
+                    const sprite = createTextSprite(labelParts.join(' '));
+                    sprite.position.set(posX + 0.012, posY + 0.012, posZ);
+                    scene.add(sprite);
+                }
+            });
+        }
+
+        function setMode(mode) {
+            currentMode = mode;
+            tooltip.classList.add('hidden');
+            document.getElementById('btn-cie1931').className = mode === 'cie1931' ? 'px-3 py-2 rounded-lg text-xs md:text-sm font-semibold bg-blue-600 text-white transition-all shadow-sm' : 'px-3 py-2 rounded-lg text-xs md:text-sm font-semibold text-slate-400 hover:text-white transition-all';
+            document.getElementById('btn-ucs').className = mode === 'ucs' ? 'px-3 py-2 rounded-lg text-xs md:text-sm font-semibold bg-blue-600 text-white transition-all shadow-sm' : 'px-3 py-2 rounded-lg text-xs md:text-sm font-semibold text-slate-400 hover:text-white transition-all';
+            document.getElementById('btn-3d').className = mode === '3d' ? 'px-3 py-2 rounded-lg text-xs md:text-sm font-semibold bg-blue-600 text-white transition-all shadow-sm' : 'px-3 py-2 rounded-lg text-xs md:text-sm font-semibold text-slate-400 hover:text-white transition-all';
+            document.getElementById('btn-lab3d').className = mode === 'lab3d' ? 'px-3 py-2 rounded-lg text-xs md:text-sm font-semibold bg-blue-600 text-white transition-all shadow-sm' : 'px-3 py-2 rounded-lg text-xs md:text-sm font-semibold text-slate-400 hover:text-white transition-all';
+
+            if (mode === '3d' || mode === 'lab3d') {
+                canvas.classList.add('hidden');
+                threeContainer.classList.remove('hidden');
+                if (mode === 'lab3d') {
+                    document.getElementById('diagram-title').innerText = '3D CIELAB Colour Space';
+                    document.getElementById('diagram-subtitle').innerText = 'Perceptually uniform 3D CIELAB colour space volumes mapped with L*=50 centered axes.';
+                } else {
+                    document.getElementById('diagram-title').innerText = '3D ICtCp Perceptual Colour Volume';
+                    document.getElementById('diagram-subtitle').innerText = 'Interactive ICtCp Colour space volumes with proper peak nit scaling (709: 100n, P3: 1000n, 2020: 10000n).';
+                }
+                document.getElementById('zoom-level-text').innerText = '3D Orbit';
+                document.getElementById('view-instruction').innerText = 'Click and drag to rotate 3D space, scroll to zoom.';
+                init3DScene();
+                update3DContent();
+            } else {
+                threeContainer.classList.add('hidden');
+                canvas.classList.remove('hidden');
+                document.getElementById('view-instruction').innerText = 'Scroll mouse wheel over canvas to zoom, or drag canvas to pan when zoomed in.';
+                if (mode === 'cie1931') {
+                    document.getElementById('diagram-title').innerText = 'CIE 1931 Chromaticity Diagram';
+                    document.getElementById('diagram-subtitle').innerText = 'Interactive color space mapper with Rec. 709, DCI-P3, Rec. 2020, custom HEX plotting, and interactive zoom.';
+                } else {
+                    document.getElementById('diagram-title').innerText = 'CIE 1976 UCS Diagram (u\'v\')';
+                    document.getElementById('diagram-subtitle').innerText = 'Perceptually uniform chromaticity scale color space with standard gamuts and custom plotting.';
+                }
+                zoomScale = 1.0; panX = 0; panY = 0;
+                drawDiagram();
+            }
+        }
+
+        document.getElementById('btn-cie1931').addEventListener('click', () => setMode('cie1931'));
+        document.getElementById('btn-ucs').addEventListener('click', () => setMode('ucs'));
+        document.getElementById('btn-3d').addEventListener('click', () => setMode('3d'));
+        document.getElementById('btn-lab3d').addEventListener('click', () => setMode('lab3d'));
+
+        container.addEventListener('wheel', (e) => {
+            if (currentMode === '3d' || currentMode === 'lab3d') return;
+            e.preventDefault();
+            const zoomFactor = 1.15;
+            const rect = container.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            let newScale = e.deltaY < 0 ? Math.min(zoomScale * zoomFactor, 10.0) : Math.max(zoomScale / zoomFactor, 1.0);
+
+            if (newScale !== zoomScale) {
+                panX = mouseX - (mouseX - panX) * (newScale / zoomScale);
+            }
+            panY = mouseY - (mouseY - panY) * (newScale / zoomScale);
+            zoomScale = newScale;
+            if (zoomScale === 1.0) { panX = 0; panY = 0; }
+            drawDiagram();
+        }, { passive: false });
+
+        container.addEventListener('mousedown', (e) => {
+            if (currentMode !== '3d' && currentMode !== 'lab3d' && zoomScale > 1.0) {
+                isDragging = true;
+                startDragX = e.clientX - panX;
+                startDragY = e.clientY - panY;
+            }
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            const rect = container.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            if (mouseX < 0 || mouseX > rect.width || mouseY < 0 || mouseY > rect.height) {
+                tooltip.classList.add('hidden');
+                return;
+            }
+
+            if (currentMode === '3d' || currentMode === 'lab3d') {
+                if (!threeInitialized || customMeshes3D.length === 0) return;
+
+                mouse.x = (mouseX / container.clientWidth) * 2 - 1;
+                mouse.y = -(mouseY / container.clientHeight) * 2 + 1;
+
+                raycaster.setFromCamera(mouse, camera);
+                const intersects = raycaster.intersectObjects(customMeshes3D);
+
+                if (intersects.length > 0) {
+                    const hitItem = intersects[0].object.userData.item;
+                    tooltipName.innerText = hitItem.name;
+                    tooltipHex.innerText = hitItem.labelVal || hitItem.hex;
+                    tooltip.style.left = `${mouseX + 12}px`;
+                    tooltip.style.top = `${mouseY + 12}px`;
+                    tooltip.classList.remove('hidden');
+                    container.style.cursor = 'pointer';
+                } else {
+                    tooltip.classList.add('hidden');
+                    container.style.cursor = 'grab';
+                }
+            } else {
+                if (isDragging) {
+                    panX = e.clientX - startDragX;
+                    panY = e.clientY - startDragY;
+                    drawDiagram();
+                    tooltip.classList.add('hidden');
+                    return;
+                }
+
+                let hoveredPoint = null;
+                const hitRadius = 10;
+                for (let pt of renderedPoints2D) {
+                    let dist = Math.hypot(pt.px - mouseX, pt.py - mouseY);
+                    if (dist <= hitRadius) {
+                        hoveredPoint = pt;
+                        break;
+                    }
+                }
+
+                if (hoveredPoint) {
+                    tooltipName.innerText = hoveredPoint.item.name;
+                    tooltipHex.innerText = hoveredPoint.item.labelVal || hoveredPoint.item.hex;
+                    tooltip.style.left = `${mouseX + 12}px`;
+                    tooltip.style.top = `${mouseY + 12}px`;
+                    tooltip.classList.remove('hidden');
+                    container.style.cursor = 'pointer';
+                } else {
+                    tooltip.classList.add('hidden');
+                    container.style.cursor = zoomScale > 1.0 ? 'grab' : 'default';
+                }
+            }
+        });
+
+        window.addEventListener('mouseup', () => { isDragging = false; });
+
+        document.getElementById('reset-view').addEventListener('click', () => {
+            if (currentMode === '3d' || currentMode === 'lab3d') {
+                camera.position.set(0.6, 0.5, 0.8);
+                controls.reset();
+            } else {
+                zoomScale = 1.0; panX = 0; panY = 0;
+                drawDiagram();
+            }
+        });
+
+        window.addEventListener('resize', () => {
+            bgGenerated = false;
+            if (currentMode === '3d' || currentMode === 'lab3d') {
+                camera.aspect = container.clientWidth / container.clientHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(container.clientWidth, container.clientHeight);
+            } else {
+                drawDiagram();
+            }
+        });
+
+        document.querySelectorAll('input[type="checkbox"]').forEach(el => {
+            el.addEventListener('change', () => {
+                if (currentMode === '3d' || currentMode === 'lab3d') {
+                    update3DContent();
+                } else {
+                    drawDiagram();
+                }
+            });
+        });
+
+        document.getElementById('csv-file-input').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const text = event.target.result;
+                const lines = text.split('\n');
+                customDataPoints = [];
+
+                lines.forEach((line, index) => {
+                    if (index === 0 && line.toLowerCase().includes('name')) return;
+                    const parts = line.split(',').map(p => p.trim());
+                    if (parts.length >= 2) {
+                        const name = parts[0];
+                        const hex = parts[1].startsWith('#') ? parts[1] : `#${parts[1]}`;
+                        if (/^#[0-9A-F]{6}$/i.test(hex)) {
+                            let [x, y, Y] = hexToXy(hex);
+                            customDataPoints.push({ name, x, y, hex, labelVal: hex });
+                        }
+                    }
+                });
+                document.getElementById('csv-lab-file-input').value = '';
+                if (currentMode === '3d' || currentMode === 'lab3d') {
+                    update3DContent();
+                } else {
+                    drawDiagram();
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        document.getElementById('csv-lab-file-input').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const text = event.target.result;
+                const lines = text.split('\n');
+                customDataPoints = [];
+
+                lines.forEach((line, index) => {
+                    if (index === 0 && line.toLowerCase().includes('name')) return;
+                    const parts = line.split(',').map(p => p.trim());
+                    if (parts.length >= 4) {
+                        const name = parts[0];
+                        const L = parseFloat(parts[1]);
+                        const a = parseFloat(parts[2]);
+                        const b = parseFloat(parts[3]);
+
+                        if (!isNaN(L) && !isNaN(a) && !isNaN(b)) {
+                            let res = labToXyAndHex(L, a, b);
+                            customDataPoints.push({ 
+                                name, 
+                                x: res.x, 
+                                y: res.y, 
+                                hex: res.hex, 
+                                X: res.X, 
+                                Y: res.Y, 
+                                Z: res.Z, 
+                                labelVal: `L:${Math.round(L)} a:${Math.round(a)} b:${Math.round(b)}` 
+                            });
+                        }
+                    }
+                });
+                document.getElementById('csv-file-input').value = '';
+                if (currentMode === '3d' || currentMode === 'lab3d') {
+                    update3DContent();
+                } else {
+                    drawDiagram();
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        document.getElementById('clear-custom').addEventListener('click', () => {
+            customDataPoints = [];
+            renderedPoints2D = [];
+            customMeshes3D = [];
+            tooltip.classList.add('hidden');
+            document.getElementById('csv-file-input').value = '';
+            document.getElementById('csv-lab-file-input').value = '';
+            if (currentMode === '3d' || currentMode === 'lab3d') {
+                update3DContent();
+            } else {
+                drawDiagram();
+            }
+        });
+
+        window.onload = drawDiagram;
+    </script>
+</body>
+</html>
