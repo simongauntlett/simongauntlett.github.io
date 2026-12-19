@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.simongauntlett.cielabvr",
+    "sha256_cert_fingerprints": ["A4:6C:B4:F8:93:E4:9B:6E:C4:89:61:28:63:D1:FF:73:5C:98:7B:F1:25:44:67:9C:06:D8:45:3F:7C:2D:19:96"]
+  }
+}]
