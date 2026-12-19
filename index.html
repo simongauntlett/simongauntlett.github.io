@@ -811,8 +811,12 @@
 
       // ---- Installed as a Quest app (APK / PWA): launch straight into VR ----
       // Meta's immersive PWAs enter VR on load; clicking the app icon counts as the user gesture.
-      // window.getDigitalGoodsService only exists inside an installed app, so the normal web page is unaffected.
-      if (window.getDigitalGoodsService && navigator.xr) {
+      // Detected via the Digital Goods API, standalone display mode, or the android-app:// referrer a TWA sends,
+      // so it works whether or not Horizon Billing is enabled. A normal browser tab is unaffected.
+      const installedApp = !!window.getDigitalGoodsService ||
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+        (document.referrer || '').startsWith('android-app://');
+      if (installedApp && navigator.xr) {
         const autoEnter = () => {
           Promise.resolve().then(() => { if (!sceneEl.is('vr-mode')) return sceneEl.enterVR(); }).catch((e) => {
             const status = document.getElementById('xr-status');
