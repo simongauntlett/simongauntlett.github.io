@@ -1,11 +1,23 @@
 // Bump CACHE whenever you redeploy so devices pick up the new version.
-const CACHE = 'cielab-vr-v8';
+const CACHE = 'cielab-vr-v9';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './aframe-assets/controllers/oculus/oculus-touch-controller-left.gltf',
+  './aframe-assets/controllers/oculus/oculus-touch-controller-right.gltf',
+  './aframe-assets/controllers/oculus/oculus-mr.png',
+  './aframe-assets/controllers/oculus/oculus-color.png',
+  './aframe-assets/controllers/oculus/oculus-touch-controller-gen2-left.gltf',
+  './aframe-assets/controllers/oculus/oculus-touch-controller-gen2-right.gltf',
+  './aframe-assets/controllers/oculus/oculus-touch-controller-v3-left.glb',
+  './aframe-assets/controllers/oculus/oculus-touch-controller-v3-right.glb',
+  './aframe-assets/controllers/meta/quest-touch-plus-left.glb',
+  './aframe-assets/controllers/meta/quest-touch-plus-right.glb',
+  './aframe-assets/controllers/meta/quest-touch-pro-left.glb',
+  './aframe-assets/controllers/meta/quest-touch-pro-right.glb'
 ];
 
 self.addEventListener('install', (e) => {
