@@ -234,7 +234,7 @@
           <a-plane width="0.34" height="0.004" color="#38bdf8" material="shader: flat" position="-0.46 0.172 0.0"></a-plane>
           <a-text value="Present Points" align="center" color="#e2e8f0" width="0.95"  position="-0.08 0.215 0.001"></a-text>
           <a-plane width="0.34" height="0.004" color="#34d399" material="shader: flat" position="-0.08 0.172 0.0"></a-plane>
-          <a-text value="ITU Colour Spaces" align="center" color="#e2e8f0" width="0.95"  position="0.38 0.215 0.001"></a-text>
+          <a-text value="ITU Colour Volumes" align="center" color="#e2e8f0" width="0.95"  position="0.38 0.215 0.001"></a-text>
           <a-plane width="0.5" height="0.004" color="#67e8f9" material="shader: flat" position="0.38 0.172 0.0"></a-plane>
           <a-plane id="vr-add-btn" class="clickable" vr-button="action: add" width="0.34" height="0.08" color="#38bdf8"
                    material="shader: flat" position="-0.46 0.12 0">
@@ -1092,9 +1092,11 @@
         hoverMesh.visible = false;
         hoverEl = null;
       }
+      // ICtCp spans half the range of the CIELAB view (+/-0.5 against +/-1), so the brick-shaped points are drawn at half size there
+      const pointScale = () => STATE.space === 'ictcp' ? 0.5 : 1;
       function attachHover(el) {
-        el.addEventListener('mouseenter', () => { showHoverLabel(el); el.setAttribute('scale', '1.3 1.3 1.3'); });
-        el.addEventListener('mouseleave', () => { hideHoverLabel(el); el.setAttribute('scale', '1 1 1'); });
+        el.addEventListener('mouseenter', () => { showHoverLabel(el); el.object3D.scale.setScalar(pointScale() * 1.3); });
+        el.addEventListener('mouseleave', () => { hideHoverLabel(el); el.object3D.scale.setScalar(pointScale()); });
       }
 
       function updateCustomPoint(el, pos) {
@@ -1464,6 +1466,8 @@
             el._off = el.getAttribute('data-group') === 'bars' && (p[1] > 1.6 || Math.abs(p[0]) > 1.6 || Math.abs(p[2]) > 1.6 || !isFinite(p[0] + p[1] + p[2]));
           }
         });
+        const ps = pointScale();
+        document.querySelectorAll('#points-container > a-entity').forEach(el => el.object3D.scale.setScalar(ps));
         setAxes();
         updateVolumes();
         applyBarsVisibility();
