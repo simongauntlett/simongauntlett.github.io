@@ -868,6 +868,7 @@
           };
           el.addEventListener('click', () => {
             const fn = actions[this.data.action];
+            const acts = (window._acts = window._acts || []); acts.push(this.data.action); if (acts.length > 12) acts.shift();   // recent button presses, for diagnostics
             if (fn) fn();
             el.object3D.scale.set(0.9, 0.9, 0.9);
             setTimeout(() => el.object3D.scale.set(1, 1, 1), 120);
@@ -1057,6 +1058,7 @@
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(LBL_PLANE_W, LBL_PLANE_H),
           new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthTest: false }));
         mesh.renderOrder = renderOrder;
+        mesh.raycast = () => {};            // label panels are display only: the laser must pass through them
         return { cv, tex, mesh };
       }
       function paintLabel(L, text) {
@@ -1085,16 +1087,17 @@
         lines.push(gamutLine(xyz));
         return lines.join('\n');
       }
+      function ensureHoverLabel() {
+        if (hoverMesh) return;
+        hoverL = makeLabelMesh(20);
+        hoverMesh = hoverL.mesh; hoverMesh.visible = false;
+        hoverHolder = document.createElement('a-entity');           // billboard component turns it to face the viewer every frame
+        hoverHolder.setAttribute('billboard', '');
+        hoverHolder.object3D.add(hoverMesh);
+        document.getElementById('space-container').appendChild(hoverHolder);
+      }
       function showHoverLabel(el) {
-        const THREE = AFRAME.THREE;
-        if (!hoverMesh) {
-          hoverL = makeLabelMesh(20);
-          hoverMesh = hoverL.mesh; hoverMesh.visible = false;
-          hoverHolder = document.createElement('a-entity');           // billboard component turns it to face the viewer every frame
-          hoverHolder.setAttribute('billboard', '');
-          hoverHolder.object3D.add(hoverMesh);
-          document.getElementById('space-container').appendChild(hoverHolder);
-        }
+        ensureHoverLabel();
         paintLabel(hoverL, labelText(el));
         const p = el.object3D.position;
         hoverEl = el;
@@ -1543,9 +1546,31 @@
       function toggle709() { STATE.show709 = !STATE.show709; updateVolumes(); syncUI(); }
       function toggleBars() { STATE.showBars = !STATE.showBars; applyBarsVisibility(); syncUI(); }
 
+      // Shaders compile and textures upload the first time something becomes visible, which can stall a frame on the headset.
+      // Do that work once, early, with everything briefly switched on.
+      function prewarm() {
+        const sc = document.querySelector('a-scene'), r = sc && sc.renderer, cam = sc && sc.camera;
+        if (!r || !cam) return;
+        ensureHoverLabel();
+        paintLabel(hoverL, 'Warm-up\nI:0.500 Ct:0.100 Cp:0.100\nRec.2020: inside\nRec.709: outside');
+        const els = Array.from(document.querySelectorAll('#bars-container > a-entity')), ig = document.getElementById('bars-image-group');
+        const was = els.map(e => e.object3D.visible), wasIg = ig ? ig.object3D.visible : false, wasHv = hoverMesh.visible;
+        els.forEach(e => { e.object3D.visible = true; });
+        if (ig) ig.object3D.visible = true;
+        hoverMesh.visible = true;
+        try { r.compile(sc.object3D, cam); if (barsTex) r.initTexture(barsTex); r.initTexture(hoverTexOf()); } catch (e) {}
+        els.forEach((e, i) => { e.object3D.visible = was[i]; });
+        if (ig) ig.object3D.visible = wasIg;
+        hoverMesh.visible = wasHv;
+      }
+      const hoverTexOf = () => hoverL.tex;
+
       function initSpaces() {
         buildBars();
         setupBarsTexture();
+        const sc0 = document.querySelector('a-scene');
+        const warm = () => setTimeout(() => { try { prewarm(); } catch (e) {} }, 1200);
+        if (sc0.renderStarted) warm(); else sc0.addEventListener('renderstart', warm, { once: true });
         const on = (id, ev, fn) => document.getElementById(id).addEventListener(ev, fn);
         on('space-select', 'change', e => setSpace(e.target.value));
         on('white-select', 'change', e => { STATE.white = parseFloat(e.target.value); applySpace(); });
@@ -1561,14 +1586,19 @@
       // ---- Diagnostics: remember errors / graphics-context loss so an unexpected exit from VR can be explained next time ----
       (function () {
         const KEY = 'vrdiag';
+        AFRAME.registerComponent('diag-tick', {
+          init() { this.win = []; },
+          tick(t, dt) { const n = performance.now(); this.win.push([n, dt]); while (this.win.length && n - this.win[0][0] > 10000) this.win.shift(); }
+        });
+        const recentMaxDt = () => { const c = document.querySelector('a-scene').components['diag-tick']; return c ? Math.round(c.win.reduce((m, x) => Math.max(m, x[1]), 0)) : '?'; };
         const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { return []; } };
         const log = (kind, msg) => {
           try {
             const sc = document.querySelector('a-scene');
             const a = read();
-            a.push({ t: new Date().toISOString().replace('T', ' ').slice(0, 19), kind, vr: !!(sc && sc.is && sc.is('vr-mode')), msg: String(msg).slice(0, 160),
+            a.push({ t: new Date().toISOString().replace('T', ' ').slice(0, 19), kind, vr: !!(sc && sc.is && sc.is('vr-mode')), msg: String(msg).slice(0, 420),
                      heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null });
-            localStorage.setItem(KEY, JSON.stringify(a.slice(-6)));
+            localStorage.setItem(KEY, JSON.stringify(a.slice(-8)));
           } catch (e) {}
         };
         window.addEventListener('error', e => log('error', `${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`));
@@ -1580,7 +1610,15 @@
             cv.addEventListener('webglcontextlost', () => log('webgl-context-lost', 'graphics context lost'));
           };
           sc.hasLoaded ? wire() : sc.addEventListener('renderstart', wire);
-          sc.addEventListener('exit-vr', () => log('exit-vr', window._userExitVR ? 'exit button' : 'session ended'));
+          sc.setAttribute('diag-tick', '');
+          const snap = () => { const r = sc.renderer; return `worst frame ${recentMaxDt()} ms/10s, custom ${document.querySelectorAll('[draggable-point]').length}, bars ${STATE.showBars ? STATE.barsSel : 'off'}, ${STATE.space}, geom ${r ? r.info.memory.geometries : '?'}, tex ${r ? r.info.memory.textures : '?'}, heap ${performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : '?'} MB, last actions: ${(window._acts || []).slice(-6).join(',') || 'none'}`; };
+          sc.addEventListener('enter-vr', () => {
+            const xs = sc.renderer && sc.renderer.xr && sc.renderer.xr.getSession && sc.renderer.xr.getSession();
+            if (!xs) return;
+            xs.addEventListener('visibilitychange', () => { if (xs.visibilityState !== 'visible') log('xr-visibility', `${xs.visibilityState}; ${snap()}`); });
+          });
+          sc.addEventListener('exit-vr', () => { log('exit-vr', `${window._userExitVR ? 'via Exit VR button' : 'NOT from the Exit VR button'}; ${snap()}`); window._userExitVR = false; });
+          document.addEventListener('freeze', () => log('page-freeze', snap()));
         };
         const show = () => {
           const box = document.getElementById('diag'); if (!box) return;
@@ -1588,7 +1626,7 @@
           if (!a.length) { box.style.display = 'none'; return; }
           box.style.display = 'block';
           box.innerHTML = '<b>Diagnostics</b> (<a href="#" id="diag-clear" style="color:#fbbf24">clear</a>)<br>' +
-            a.slice(-5).map(x => `${x.t} ${x.vr ? '[VR] ' : ''}${x.kind}: ${x.msg}${x.heapMB ? ' (' + x.heapMB + ' MB)' : ''}`).join('<br>');
+            a.slice(-4).map(x => `${x.t} ${x.vr ? '[VR] ' : ''}${x.kind}: ${x.msg}${x.heapMB ? ' (' + x.heapMB + ' MB)' : ''}`).join('<br>');
           document.getElementById('diag-clear').onclick = ev => { ev.preventDefault(); try { localStorage.removeItem(KEY); } catch (e) {} show(); };
         };
         // heartbeat: if the page is killed (e.g. out of memory) the last heartbeat tells us what state it was in
