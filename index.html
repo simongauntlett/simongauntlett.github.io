@@ -62,7 +62,7 @@
         margin-top: 4px;
       }
       #add-point-btn:hover { background: #7dd3fc; }
-      #remove-point-btn, #clear-points-btn {
+      #remove-point-btn, #clear-points-btn, #toggle-lego-btn {
         width: 100%;
         padding: 8px 12px;
         border: none;
@@ -77,6 +77,8 @@
       #remove-point-btn:hover { background: #fcd34d; }
       #clear-points-btn { background: #f87171; }
       #clear-points-btn:hover { background: #fca5a5; }
+      #toggle-lego-btn { background: #34d399; }
+      #toggle-lego-btn:hover { background: #6ee7b7; }
     </style>
   </head>
   <body>
@@ -101,6 +103,7 @@
       <button id="add-point-btn">+ Add Draggable Point</button>
       <button id="remove-point-btn">- Remove Last Point</button>
       <button id="clear-points-btn">Clear All Custom Points</button>
+      <button id="toggle-lego-btn">Hide LEGO Colours</button>
       <div id="xr-status" style="font-size:11px; margin-top:8px; color:#94a3b8;">Checking WebXR...</div>
 
       <p style="font-size: 10px; margin-top: 12px; margin-bottom: 0; color: #64748b;">
@@ -134,6 +137,11 @@
         <a-cylinder class="clickable" position="0 0.5 0.5" rotation="90 0 0" radius="0.003" height="1" color="#f1c40f"></a-cylinder>
         <a-cylinder class="clickable" position="0 0.5 -0.5" rotation="90 0 0" radius="0.003" height="1" color="#3498db"></a-cylinder>
 
+        <!-- Axis labels at the positive ends -->
+        <a-text value="L*" billboard align="center" color="#ffffff" width="2.4" position="0 1.08 0"></a-text>
+        <a-text value="a*" billboard align="center" color="#ff7a6b" width="2.4" position="1.09 0.5 0"></a-text>
+        <a-text value="b*" billboard align="center" color="#f1c40f" width="2.4" position="0 0.5 1.09"></a-text>
+
         <!-- Dynamic Container for Plotted CSV Points & Interactive Points -->
         <a-entity id="points-container"></a-entity>
       </a-entity>
@@ -157,6 +165,10 @@
       <a-plane id="vr-reset-btn" class="clickable" vr-button="action: reset" width="0.3" height="0.08" color="#a78bfa"
                material="shader: flat" position="-0.6 0.7 0.8" rotation="0 50 0">
         <a-text value="Reset View" align="center" color="#0f172a" width="0.75" position="0 0 0.001"></a-text>
+      </a-plane>
+      <a-plane id="vr-lego-btn" class="clickable" vr-button="action: lego" width="0.3" height="0.08" color="#34d399"
+               material="shader: flat" position="-0.6 0.6 0.8" rotation="0 50 0">
+        <a-text value="Hide LEGO Colours" align="center" color="#0f172a" width="0.75" position="0 0 0.001"></a-text>
       </a-plane>
 
       <a-light type="ambient" color="#ffffff" intensity="0.8"></a-light>
@@ -685,6 +697,7 @@
           el.appendChild(text);
           container.appendChild(el);
         });
+        applyLegoVisibility();
       }
 
       // Add Interactive Draggable Point
@@ -707,6 +720,32 @@
         container.appendChild(el);
       }
       document.getElementById('add-point-btn').addEventListener('click', addDraggablePoint);
+
+      // Show / hide the built-in LEGO colour points. Custom (draggable) points are never affected.
+      let legoVisible = true;
+      function getLegoPoints() {
+        return Array.from(document.querySelectorAll('#points-container > a-entity:not([draggable-point])'));
+      }
+      function applyLegoVisibility() {
+        getLegoPoints().forEach(el => {
+          el.setAttribute('visible', legoVisible);
+          // hidden points must also stop catching the laser / cursor
+          if (legoVisible) el.classList.add('clickable'); else el.classList.remove('clickable');
+        });
+        const btn = document.getElementById('toggle-lego-btn');
+        if (btn) btn.textContent = legoVisible ? 'Hide LEGO Colours' : 'Show LEGO Colours';
+        const vrText = document.querySelector('#vr-lego-btn a-text');
+        if (vrText) vrText.setAttribute('value', legoVisible ? 'Hide LEGO Colours' : 'Show LEGO Colours');
+        document.querySelectorAll('[raycaster]').forEach(r => {
+          const rc = r.components.raycaster;
+          if (rc) rc.refreshObjects();
+        });
+      }
+      function toggleLegoPoints() {
+        legoVisible = !legoVisible;
+        applyLegoVisibility();
+      }
+      document.getElementById('toggle-lego-btn').addEventListener('click', toggleLegoPoints);
 
       // Removing custom (draggable) points
       function getCustomPoints() {
@@ -734,6 +773,7 @@
             add: addDraggablePoint,
             remove: removeLastPoint,
             clear: clearCustomPoints,
+            lego: toggleLegoPoints,
             reset: () => { const nav = document.getElementById('rig').components['stick-nav']; if (nav) nav.resetView(); }
           };
           el.addEventListener('click', () => {
