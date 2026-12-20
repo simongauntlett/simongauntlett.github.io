@@ -128,9 +128,7 @@
         <div class="chk">
           <input type="checkbox" id="toggle-2020"><label for="toggle-2020">Rec.2020 boundary, peak</label>
           <select id="peak-select">
-            <option value="100">100 nit</option>
-            <option value="203" selected>203 nit</option>
-            <option value="1000">1000 nit</option>
+            <option value="1000" selected>1000 nit</option>
             <option value="4000">4000 nit</option>
             <option value="10000">10000 nit</option>
           </select>
@@ -274,7 +272,7 @@
           </a-plane>
           <a-plane id="vr-peak-btn" class="clickable" vr-button="action: peak" width="0.2" height="0.08" color="#67e8f9"
                    material="shader: flat" position="0.53 0.12 0">
-            <a-text value="203 nit" align="center" color="#0f172a" width="0.750" position="0 0 0.001"></a-text>
+            <a-text value="1000 nit" align="center" color="#0f172a" width="0.750" position="0 0 0.001"></a-text>
           </a-plane>
           <a-plane id="vr-709-btn" class="clickable" vr-button="action: g709" data-on="#fde047" width="0.28" height="0.08" color="#334155"
                    material="shader: flat" position="0.27 0.025 0">
@@ -1034,7 +1032,7 @@
         }
       };
 
-      const STATE = { space: 'lab', white: 100, peak2020: 203, show2020: false, show709: false, showBars: false, barsSel: 'uhd' };
+      const STATE = { space: 'lab', white: 100, peak2020: 1000, show2020: false, show709: false, showBars: false, barsSel: 'uhd' };
       const REC709_PEAK = 100;
       function currentBounds() { return SPACES[STATE.space].bound; }
 
@@ -1479,7 +1477,7 @@
       function exitVRMode() { const sc = document.querySelector('a-scene'); if (sc.is('vr-mode')) sc.exitVR(); }
       const BARS_SELS = [['uhd', 'Type: ITU UHD HDR'], ['hd', 'Type: ITU HD SDR'], ['ebuhdr', 'Type: EBU HDR'], ['ebusdr', 'Type: EBU SDR'],
                          ['smptehdr', 'Type: SMPTE HDR'], ['smptesdr', 'Type: SMPTE SDR'], ['grey', 'Type: Greyscale']];
-      const PEAKS = [100, 203, 1000, 4000, 10000];
+      const PEAKS = [1000, 4000, 10000];
       let _lastClick = 0;
       const tooSoon = () => { const n = performance.now(); if (n - _lastClick < 250) return true; _lastClick = n; return false; };
       function nextBarsSel() {
