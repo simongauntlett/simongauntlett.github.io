@@ -1047,7 +1047,31 @@
 
       // One shared hover label for all LEGO / colour-bar points. (A text entity per point meant ~80 text meshes that were
       // rewritten on every change; on the headset that exhausted GPU memory after repeated button presses.)
-      let hoverEl = null, hoverMesh = null, hoverTex = null, hoverCtx = null;
+      // Label panel: text drawn on a 720x308 canvas; only as many rows as the text needs are shown (texture window + mesh height)
+      const LBL_W = 720, LBL_H = 308, LBL_ROW = 48, LBL_PLANE_W = 0.6;
+      function makeLabelMesh(renderOrder) {
+        const THREE = AFRAME.THREE;
+        const cv = document.createElement('canvas'); cv.width = LBL_W; cv.height = LBL_H;
+        const tex = new THREE.CanvasTexture(cv);
+        tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(LBL_PLANE_W, LBL_PLANE_W * LBL_H / LBL_W),
+          new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthTest: false }));
+        mesh.renderOrder = renderOrder; mesh.position.x = LBL_PLANE_W / 2;   // left edge sits at the anchor point
+        return { cv, tex, mesh };
+      }
+      function paintLabel(L, text) {
+        const lines = text.split('\n'), c = L.cv.getContext('2d');
+        const h = Math.min(LBL_H, 22 + lines.length * LBL_ROW), f = h / LBL_H;
+        c.clearRect(0, 0, LBL_W, LBL_H);
+        c.fillStyle = 'rgba(11,15,25,0.9)'; c.fillRect(0, 0, LBL_W, h);
+        c.strokeStyle = '#64748b'; c.lineWidth = 3; c.strokeRect(1.5, 1.5, LBL_W - 3, h - 3);
+        c.fillStyle = '#ffffff'; c.textBaseline = 'top'; c.textAlign = 'left';
+        lines.forEach((ln, i) => { c.font = (i === 0 ? 'bold ' : '') + '38px sans-serif'; c.fillText(ln, 16, 12 + i * LBL_ROW); });
+        L.tex.repeat.set(1, f); L.tex.offset.set(0, 1 - f);
+        L.mesh.scale.y = f; L.mesh.position.y = (f - 1) * LBL_PLANE_W * LBL_H / LBL_W / 2;   // keep the bottom edge fixed
+        L.tex.needsUpdate = true;
+      }
+      let hoverEl = null, hoverMesh = null, hoverTex = null, hoverCtx = null, hoverHolder = null, hoverL = null;
       function labelText(el) {
         const xyz = el._xyzAbs();
         const lines = [el._title];
@@ -1060,29 +1084,17 @@
       function showHoverLabel(el) {
         const THREE = AFRAME.THREE;
         if (!hoverMesh) {
-          const cv = document.createElement('canvas');
-          cv.width = 640; cv.height = 320;
-          hoverCtx = cv.getContext('2d');
-          hoverTex = new THREE.CanvasTexture(cv);
-          hoverTex.colorSpace = THREE.SRGBColorSpace;
-          hoverTex.generateMipmaps = false; hoverTex.minFilter = THREE.LinearFilter;
-          hoverMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.16),
-            new THREE.MeshBasicMaterial({ map: hoverTex, transparent: true, depthTest: false, side: THREE.DoubleSide }));
-          hoverMesh.renderOrder = 20; hoverMesh.visible = false;
-          document.getElementById('space-container').object3D.add(hoverMesh);
+          hoverL = makeLabelMesh(20);
+          hoverMesh = hoverL.mesh; hoverMesh.visible = false;
+          hoverHolder = document.createElement('a-entity');           // billboard component turns it to face the viewer every frame
+          hoverHolder.setAttribute('billboard', '');
+          hoverHolder.object3D.add(hoverMesh);
+          document.getElementById('space-container').appendChild(hoverHolder);
         }
-        const lines = labelText(el).split('\n'), c = hoverCtx;
-        c.clearRect(0, 0, 640, 320);
-        c.fillStyle = 'rgba(11,15,25,0.88)'; c.fillRect(0, 0, 640, 320);
-        c.strokeStyle = '#64748b'; c.lineWidth = 3; c.strokeRect(1.5, 1.5, 637, 317);
-        c.fillStyle = '#ffffff'; c.textBaseline = 'top'; c.textAlign = 'left';
-        lines.forEach((ln, i) => { c.font = (i === 0 ? 'bold ' : '') + '30px sans-serif'; c.fillText(ln, 16, 14 + i * 40); });
-        hoverTex.needsUpdate = true;
+        paintLabel(hoverL, labelText(el));
         const p = el.object3D.position;
         hoverEl = el;
-        hoverMesh.position.set(p.x + 0.19, p.y + 0.1, p.z);
-        const cam = document.querySelector('[camera]');
-        if (cam) { const w = new THREE.Vector3(); cam.object3D.getWorldPosition(w); hoverMesh.parent.worldToLocal(w); hoverMesh.lookAt(w); }
+        hoverHolder.object3D.position.set(p.x + 0.06, p.y + 0.06, p.z);
         hoverMesh.visible = true;
       }
       function hideHoverLabel(el) {
@@ -1100,18 +1112,13 @@
       function setCustomLabel(el, text) {
         const THREE = AFRAME.THREE;
         if (!el._lbl) {
-          const cv = document.createElement('canvas'); cv.width = 600; cv.height = 300;
-          const tex = new THREE.CanvasTexture(cv);
-          tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
-          const m = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.15), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthTest: false }));
-          m.renderOrder = 15; m.position.set(0.19, 0.115, 0);
-          const qp = new THREE.Quaternion(), qc = new THREE.Quaternion();
-          m.onBeforeRender = (r, sc, cam) => {              // face the viewer
-            el.object3D.getWorldQuaternion(qp); cam.getWorldQuaternion(qc);
-            m.quaternion.copy(qp.invert()).multiply(qc);
-          };
-          el.object3D.add(m);
-          el._lbl = { mesh: m, cv, tex, text: '', last: 0, timer: null };
+          const { cv, tex, mesh: m } = makeLabelMesh(15);
+          const holder = document.createElement('a-entity');   // billboard component keeps the label facing the viewer
+          holder.setAttribute('billboard', '');
+          holder.setAttribute('position', '0.06 0.06 0');
+          holder.object3D.add(m);
+          el.appendChild(holder);
+          el._lbl = { mesh: m, holder, cv, tex, text: '', last: 0, timer: null };
         }
         const L = el._lbl;
         L.want = text;
@@ -1119,13 +1126,7 @@
           L.timer = null;
           if (L.want === L.text) return;
           L.text = L.want; L.last = performance.now();
-          const c = L.cv.getContext('2d');
-          c.clearRect(0, 0, 600, 300);
-          c.fillStyle = 'rgba(11,15,25,0.85)'; c.fillRect(0, 0, 600, 300);
-          c.strokeStyle = '#64748b'; c.lineWidth = 3; c.strokeRect(1.5, 1.5, 597, 297);
-          c.fillStyle = '#ffffff'; c.textBaseline = 'top';
-          L.text.split('\n').forEach((ln, i) => { c.font = (i === 0 ? 'bold ' : '') + '32px sans-serif'; c.fillText(ln, 14, 12 + i * 44); });
-          L.tex.needsUpdate = true;
+          paintLabel(L, L.text);
         };
         if (L.text === '') return draw();                    // first draw immediately
         const wait = 120 - (performance.now() - L.last);
@@ -1135,7 +1136,7 @@
         const L = el._lbl; if (!L) return;
         if (L.timer) clearTimeout(L.timer);
         L.mesh.geometry.dispose(); L.mesh.material.dispose(); L.tex.dispose();
-        el.object3D.remove(L.mesh); el._lbl = null;
+        if (L.holder.parentNode) L.holder.parentNode.removeChild(L.holder); el._lbl = null;
       }
 
       function updateCustomPoint(el, pos) {
@@ -1151,9 +1152,9 @@
         }
         if (el._hex !== hex) { el._hex = hex; el.setAttribute('stl-mesh', 'color', hex); }
         const ps = pointScale();
-        if (el._lbl) el._lbl.mesh.scale.setScalar(1 / ps);   // keep the label the same size whatever the point scale
+        if (el._lbl) { el._lbl.holder.object3D.scale.setScalar(1 / ps); el._lbl.holder.object3D.position.set(0.06 / ps, 0.06 / ps, 0); }   // same label size and offset whatever the point scale
         setCustomLabel(el, `Custom Point\n${sp.text(xyz, STATE.white)}\nHex:${hex}\n${gamutLine(xyz)}`);
-        if (el._lbl) el._lbl.mesh.scale.setScalar(1 / ps);
+        if (el._lbl) el._lbl.holder.object3D.scale.setScalar(1 / ps);
       }
 
       // ---- Colour bar test patterns ----
