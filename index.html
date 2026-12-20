@@ -120,7 +120,7 @@
           <option value="lab">CIELAB (D65, relative to white)</option>
           <option value="ictcp">ICtCp (BT.2100 PQ, absolute nits)</option>
         </select>
-        <label for="white-select">Peak white (LEGO colours and SDR bars)</label>
+        <label for="white-select">SDR Peak White</label>
         <select id="white-select">
           <option value="100">100 nit (SDR white)</option>
           <option value="203">203 nit (HDR reference white)</option>
@@ -266,7 +266,7 @@
           </a-plane>
           <a-plane id="vr-white-btn" class="clickable" vr-button="action: white" width="0.34" height="0.08" color="#bef264"
                    material="shader: flat" position="-0.08 -0.165 0">
-            <a-text value="Peak White: 100 nit" align="center" color="#0f172a" width="0.693" position="0 0 0.001"></a-text>
+            <a-text value="SDR Peak White: 100 nit" align="center" color="#0f172a" width="0.627" position="0 0 0.001"></a-text>
           </a-plane>
           <a-plane id="vr-2020-btn" class="clickable" vr-button="action: g2020" data-on="#67e8f9" width="0.28" height="0.08" color="#334155"
                    material="shader: flat" position="0.27 0.12 0">
@@ -1049,7 +1049,7 @@
 
       // One shared hover label for all LEGO / colour-bar points. (A text entity per point meant ~80 text meshes that were
       // rewritten on every change; on the headset that exhausted GPU memory after repeated button presses.)
-      let hoverEl = null, hoverLabel = null;
+      let hoverEl = null, hoverMesh = null, hoverTex = null, hoverCtx = null;
       function labelText(el) {
         const xyz = el._xyzAbs();
         const lines = [el._title];
@@ -1060,23 +1060,36 @@
         return lines.join('\n');
       }
       function showHoverLabel(el) {
-        if (!hoverLabel) {
-          hoverLabel = document.createElement('a-text');
-          hoverLabel.setAttribute('scale', '0.25 0.25 0.25');
-          hoverLabel.setAttribute('color', '#ffffff');
-          hoverLabel.setAttribute('side', 'double');
-          hoverLabel.setAttribute('visible', 'false');
-          document.getElementById('space-container').appendChild(hoverLabel);
+        const THREE = AFRAME.THREE;
+        if (!hoverMesh) {
+          const cv = document.createElement('canvas');
+          cv.width = 640; cv.height = 320;
+          hoverCtx = cv.getContext('2d');
+          hoverTex = new THREE.CanvasTexture(cv);
+          hoverTex.colorSpace = THREE.SRGBColorSpace;
+          hoverTex.generateMipmaps = false; hoverTex.minFilter = THREE.LinearFilter;
+          hoverMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.16),
+            new THREE.MeshBasicMaterial({ map: hoverTex, transparent: true, depthTest: false, side: THREE.DoubleSide }));
+          hoverMesh.renderOrder = 20; hoverMesh.visible = false;
+          document.getElementById('space-container').object3D.add(hoverMesh);
         }
-        const p = el.getAttribute('position');
+        const lines = labelText(el).split('\n'), c = hoverCtx;
+        c.clearRect(0, 0, 640, 320);
+        c.fillStyle = 'rgba(11,15,25,0.88)'; c.fillRect(0, 0, 640, 320);
+        c.strokeStyle = '#64748b'; c.lineWidth = 3; c.strokeRect(1.5, 1.5, 637, 317);
+        c.fillStyle = '#ffffff'; c.textBaseline = 'top'; c.textAlign = 'left';
+        lines.forEach((ln, i) => { c.font = (i === 0 ? 'bold ' : '') + '30px sans-serif'; c.fillText(ln, 16, 14 + i * 40); });
+        hoverTex.needsUpdate = true;
+        const p = el.object3D.position;
         hoverEl = el;
-        hoverLabel.setAttribute('position', `${p.x + 0.04} ${p.y + 0.04} ${p.z}`);
-        hoverLabel.setAttribute('value', labelText(el));
-        hoverLabel.setAttribute('visible', 'true');
+        hoverMesh.position.set(p.x + 0.19, p.y + 0.1, p.z);
+        const cam = document.querySelector('[camera]');
+        if (cam) { const w = new THREE.Vector3(); cam.object3D.getWorldPosition(w); hoverMesh.parent.worldToLocal(w); hoverMesh.lookAt(w); }
+        hoverMesh.visible = true;
       }
       function hideHoverLabel(el) {
-        if (!hoverLabel || (el && hoverEl !== el)) return;
-        hoverLabel.setAttribute('visible', 'false');
+        if (!hoverMesh || (el && hoverEl !== el)) return;
+        hoverMesh.visible = false;
         hoverEl = null;
       }
       function attachHover(el) {
@@ -1124,6 +1137,16 @@
         const k = ys > 0 ? 1000 * Math.pow(ys, 0.2) : 0;
         return COLOUR.mul(COLOUR.M2020_R2X, e.map(v => k * v));
       }
+      const hlgSig = c => (c - 64) / 876;
+      // EBU Tech 3373 tables 3-5 (10-bit narrow range R'G'B')
+      const EBUHDR = [];
+      [['100%', 940, 64], ['75%', 721, 64]].forEach(([set, hi, lo]) =>
+        [['White', 1, 1, 1], ['Yellow', 1, 1, 0], ['Cyan', 0, 1, 1], ['Green', 0, 1, 0], ['Magenta', 1, 0, 1], ['Red', 1, 0, 0], ['Blue', 0, 0, 1]]
+          .forEach(([n, r, g, b]) => EBUHDR.push([set, n, [r ? hi : lo, g ? hi : lo, b ? hi : lo]])));
+      [['DL', [[602, 602, 602], [594, 601, 246], [408, 591, 601], [388, 589, 232], [534, 227, 595], [522, 216, 138], [187, 127, 602]]],
+       ['SL', [[618, 618, 618], [610, 616, 253], [422, 605, 615], [400, 603, 238], [541, 230, 601], [527, 218, 139], [186, 126, 598]]]]
+        .forEach(([set, list]) => list.forEach((c, i) => EBUHDR.push([set, ['White', 'Yellow', 'Cyan', 'Green', 'Magenta', 'Red', 'Blue'][i], c])));
+      EBUHDR.push(['40%', 'Grey', [414, 414, 414]]);
       const pqSig = c => (c - 64) / 876;                         // 10-bit narrow range: 64 = 0, 940 = 100%
       const pqXYZ = codes => COLOUR.mul(COLOUR.M2020_R2X, codes.map(c => COLOUR.pqEotf(pqSig(c)) * 10000));
 
@@ -1146,7 +1169,13 @@
           add(key + 'sdr', `${name} SDR ${n}`, `Rec.709 ${sig}`, sigHex(r, g, b), () => sdrXYZ([r, g, b]));
           add(key + 'hdr', `${name} HDR ${n}`, `HLG ${sig}`, sigHex(r, g, b), fixed(hlgXYZ([r, g, b])));
         });
-        both('ebu', 'EBU', PAT.ebu.slice(0, 7));
+        PAT.ebu.slice(0, 7).forEach(([n, r, g, b]) =>
+          add('ebusdr', `EBU SDR ${n}`, `Rec.709 R'G'B' ${pct(r)} ${pct(g)} ${pct(b)}`, sigHex(r, g, b), () => sdrXYZ([r, g, b])));
+        // EBU HDR colour bars, Tech 3373 (HLG): 100% and 75% bars, display-light (DL) and scene-light (SL) bars, 40% grey
+        EBUHDR.forEach(([set, n, codes]) => {
+          const sg = codes.map(hlgSig);
+          add('ebuhdr', `EBU HDR ${set} ${n}`, `Tech 3373 HLG R'G'B' ${codes.join(' ')}`, sigHex(sg[0], sg[1], sg[2]), fixed(hlgXYZ(sg)));
+        });
         both('smpte', 'SMPTE', PAT.smpteTop.concat(PAT.smpteBottom));
         // Greyscale (BT.2111 PQ steps)
         [[10, 152], [20, 239], [30, 327], [40, 414], [50, 502], [60, 590], [70, 677], [80, 765], [90, 852]].forEach(([p, c]) =>
@@ -1175,6 +1204,7 @@
       // ---- 2D picture of the selected test pattern (VR panel + page menu) ----
       const barsCanvas = document.createElement('canvas');
       barsCanvas.width = 640; barsCanvas.height = 360;
+      const BAR_TYPES = ['uhd', 'hd', 'ebuhdr', 'ebusdr', 'smptehdr', 'smptesdr', 'grey'];
       let barsTex = null, barsDrawn = null;
       function drawBarsImage(ctx, w, h, type) {
         ctx.fillStyle = '#0b0f19'; ctx.fillRect(0, 0, w, h);
@@ -1187,9 +1217,38 @@
         if (type === 'hd') {
           row(PAT.hd, 0, H);
           caption = 'ITU HD SDR - Rec.709 100% bars';
-        } else if (type === 'ebusdr' || type === 'ebuhdr') {
+        } else if (type === 'ebuhdr') {
+          // layout after the EBU Tech 3373 HLG bars picture (proportions, not pixel-exact): 100% row, 75% bars, D/L and S/L rows,
+          // luma ramp, then text area, saturation squares for R/G/B (10 steps + 100% swatch) and the near-black strip
+          const cs = c => '#' + c.map(v => hex2(hlgSig(v))).join('');
+          const X = f => f * w, Y = f => f * H;
+          const find = set => EBUHDR.filter(e => e[0] === set).map(e => e[2]);
+          const grey = [414, 414, 414], x0 = 0.126, x1 = 0.877;
+          rect(cs(grey), 0, 0, w, H);
+          const band = (list, y0, y1_) => list.forEach((c, i) => rect(cs(c), X(x0 + i * (x1 - x0) / 7), Y(y0), X((x1 - x0) / 7), Y(y1_ - y0)));
+          band(find('100%'), 0, 0.09); band(find('75%'), 0.09, 0.351); band(find('DL'), 0.351, 0.441); band(find('SL'), 0.441, 0.538);
+          ctx.fillStyle = '#9aa0a6'; ctx.font = `${Math.round(H * 0.045)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText('D/L', X(0.09), Y(0.396)); ctx.fillText('S/L', X(0.09), Y(0.49));
+          const rx1 = 0.897;                                                      // luma ramp, 64 -> 940, then a 75% grey end block
+          for (let i = 0; i < w; i++) { const f = i / w; const v = f < rx1 ? 64 + (940 - 64) * f / rx1 : 721; rect(cs([v, v, v]), i, Y(0.538), 1, Y(0.046)); }
+          [0.15, 0.665, 0.835].forEach(f => rect('#9aa0a6', X(f), Y(0.584), 1, Y(0.012)));
+          rect(cs([721, 721, 721]), X(0.394), Y(0.68), X(0.026), Y(0.093)); rect(cs([721, 721, 721]), X(0.394), Y(0.773), X(0.026), Y(0.093));
+          rect(cs([600, 600, 600]), X(0.394), Y(0.866), X(0.026), Y(0.09));
+          [[940, 64, 64], [64, 940, 64], [64, 64, 940]].forEach((pr, k) => {      // saturation squares on 40% grey, 10 steps then the 100% primary
+            const cy = 0.724 + k * 0.093;
+            for (let i = 0; i < 10; i++) {
+              const t = (i + 1) / 10, m = [0, 1, 2].map(j => 640 + (pr[j] - 640) * t);
+              rect(cs(m), X(0.433 + i * 0.0517), Y(cy - 0.022), X(0.0265), Y(0.045));
+            }
+            rect(cs(pr), X(0.943), Y(0.68 + k * 0.093), X(0.057), Y(0.093));
+          });
+          ctx.fillStyle = '#8a9096'; ctx.font = `${Math.round(H * 0.04)}px sans-serif`; ctx.textAlign = 'left';
+          ctx.fillText('EBU HDR COLOUR BARS', X(0.03), Y(0.87));
+          [-4, -2, -1, 0, 1, 2, 4].forEach((pc, i) => { const v = 64 + 8.76 * pc; rect(cs([v, v, v]), X(x0 + i * (x1 - x0) / 7), Y(0.955), X((x1 - x0) / 7), Y(0.045)); });   // near-black
+          caption = 'EBU HDR bars (Tech 3373, HLG) - schematic';
+        } else if (type === 'ebusdr') {
           row(PAT.ebu, 0, H);
-          caption = type === 'ebusdr' ? 'EBU 100/0/75/0 bars - SDR (Rec.709)' : 'EBU 100/0/75/0 bars - HDR (HLG, Rec.2100)';
+          caption = 'EBU 100/0/75/0 bars - SDR (Rec.709)';
         } else if (type === 'smptesdr' || type === 'smptehdr') {
           const T = H * 0.67, M = H * 0.08, y3 = T + M, B = H - y3, u = w / 7, t = PAT.smpteTop, blk = ['k', 0, 0, 0];
           row(t, 0, T);
@@ -1215,22 +1274,28 @@
       }
       function updateBarsImage() {
         const g = document.getElementById('bars-image-group');
-        if (g) g.setAttribute('visible', STATE.showBars);
+        if (g) g.object3D.visible = STATE.showBars;
         const dom = document.getElementById('bars-canvas');
         if (dom) dom.style.display = STATE.showBars ? 'block' : 'none';
         if (!STATE.showBars || barsDrawn === STATE.barsSel) return;
         barsDrawn = STATE.barsSel;
-        drawBarsImage(barsCanvas.getContext('2d'), barsCanvas.width, barsCanvas.height, STATE.barsSel);
         if (dom) drawBarsImage(dom.getContext('2d'), dom.width, dom.height, STATE.barsSel);
-        if (barsTex) barsTex.needsUpdate = true;
+        // VR picture: all patterns live in one atlas texture (uploaded once); switching type only moves the UV window
+        if (barsTex) barsTex.offset.set(0, 1 - (BAR_TYPES.indexOf(STATE.barsSel) + 1) / BAR_TYPES.length);
       }
       function setupBarsTexture() {
         const THREE = AFRAME.THREE;
         const plane = document.getElementById('bars-image');
         const mesh = plane && plane.getObject3D('mesh');
         if (!mesh) return;
+        const n = BAR_TYPES.length, ctx = barsCanvas.getContext('2d');
+        barsCanvas.width = 640; barsCanvas.height = 360 * n;
+        BAR_TYPES.forEach((t, i) => { ctx.save(); ctx.translate(0, 360 * i); ctx.beginPath(); ctx.rect(0, 0, 640, 360); ctx.clip(); drawBarsImage(ctx, 640, 360, t); ctx.restore(); });
         barsTex = new THREE.CanvasTexture(barsCanvas);
         barsTex.colorSpace = THREE.SRGBColorSpace;
+        barsTex.generateMipmaps = false; barsTex.minFilter = THREE.LinearFilter;
+        barsTex.repeat.set(1, 1 / n);
+        barsTex.offset.set(0, 1 - 1 / n);
         mesh.material.map = barsTex;
         mesh.material.needsUpdate = true;
       }
@@ -1238,10 +1303,11 @@
       function applyBarsVisibility() {
         let offChart = 0;
         document.querySelectorAll('#bars-container > a-entity').forEach(el => {
-          const on = STATE.showBars && STATE.barsSel === el.getAttribute('data-bars');
+          if (!el._grp) el._grp = el.getAttribute('data-bars');
+          const on = STATE.showBars && STATE.barsSel === el._grp;
           if (on && el._off) offChart++;
           const vis = on && !el._off;
-          el.setAttribute('visible', vis);
+          el.object3D.visible = vis;
           if (vis) el.classList.add('clickable'); else el.classList.remove('clickable');
         });
         const note = document.getElementById('bars-note');
@@ -1332,8 +1398,22 @@
         if (t) t.setAttribute('color', on ? '#0f172a' : '#cbd5e1');
       }
       function setVrText(id, value) {
-        const t = document.querySelector(`#${id} a-text`);
-        if (t && t._last !== value) { t._last = value; t.setAttribute('value', value); }
+        const b = document.getElementById(id);
+        if (!b) return;
+        if (!b._txt) { const t0 = b.querySelector('a-text'); b._txt = {}; b._txt[t0.getAttribute('value')] = t0; b._cur = t0; b._curVal = t0.getAttribute('value'); }
+        if (b._curVal === value) return;
+        let t = b._txt[value];
+        if (!t) {                                   // created once per distinct label, then only shown / hidden
+          const t0 = b._cur;
+          t = document.createElement('a-text');
+          ['align', 'color', 'width', 'position'].forEach(a => { const v = t0.getAttribute(a); t.setAttribute(a, typeof v === 'object' ? `${v.x} ${v.y} ${v.z}` : v); });
+          t.setAttribute('value', value);
+          b.appendChild(t);
+          b._txt[value] = t;
+        }
+        if (b._cur && b._cur !== t) b._cur.object3D.visible = false;
+        t.object3D.visible = true;
+        b._cur = t; b._curVal = value;
       }
       function setAxes() {
         [['axes-lab', 'lab'], ['axes-ictcp', 'ictcp']].forEach(([id, sp]) => {
@@ -1362,7 +1442,7 @@
         setVrToggle('vr-709-btn', STATE.show709);
         setVrToggle('vr-bars-btn', STATE.showBars);
         setVrText('vr-barsel-btn', BARS_SELS.find(s => s[0] === STATE.barsSel)[1]);
-        setVrText('vr-white-btn', `Peak White: ${STATE.white} nit`);
+        setVrText('vr-white-btn', `SDR Peak White: ${STATE.white} nit`);
         setVrText('vr-peak-btn', `${STATE.peak2020} nit`);
       }
 
@@ -1396,13 +1476,16 @@
       const BARS_SELS = [['uhd', 'Type: ITU UHD HDR'], ['hd', 'Type: ITU HD SDR'], ['ebuhdr', 'Type: EBU HDR'], ['ebusdr', 'Type: EBU SDR'],
                          ['smptehdr', 'Type: SMPTE HDR'], ['smptesdr', 'Type: SMPTE SDR'], ['grey', 'Type: Greyscale']];
       const PEAKS = [100, 203, 1000, 4000, 10000];
+      let _lastClick = 0;
+      const tooSoon = () => { const n = performance.now(); if (n - _lastClick < 250) return true; _lastClick = n; return false; };
       function nextBarsSel() {
+        if (tooSoon()) return;
         const i = BARS_SELS.findIndex(s => s[0] === STATE.barsSel);
         STATE.barsSel = BARS_SELS[(i + 1) % BARS_SELS.length][0];
         applyBarsVisibility(); syncUI();
       }
-      function nextWhite() { STATE.white = STATE.white === 100 ? 203 : 100; applySpace(); }
-      function nextPeak() { STATE.peak2020 = PEAKS[(PEAKS.indexOf(STATE.peak2020) + 1) % PEAKS.length]; updateVolumes(); updateReadout(); syncUI(); }
+      function nextWhite() { if (tooSoon()) return; STATE.white = STATE.white === 100 ? 203 : 100; applySpace(); }
+      function nextPeak() { if (tooSoon()) return; STATE.peak2020 = PEAKS[(PEAKS.indexOf(STATE.peak2020) + 1) % PEAKS.length]; updateVolumes(); updateReadout(); syncUI(); }
 
       function setSpace(id) { if (SPACES[id]) { STATE.space = id; applySpace(); } }
       function switchSpace() { setSpace(STATE.space === 'lab' ? 'ictcp' : 'lab'); }
