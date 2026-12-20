@@ -365,7 +365,7 @@
           if (!geometry) {
             geometry = new THREE.SphereGeometry(0.02, 16, 16);
           } else {
-            geometry = geometry.clone();
+            // one shared geometry for every point (saves GPU / heap memory)
           }
 
           const material = new THREE.MeshStandardMaterial({
@@ -387,7 +387,7 @@
         remove: function () {
           const mesh = this.el.getObject3D('mesh');
           if (mesh) {
-            mesh.geometry.dispose();
+            if (mesh.geometry !== loadedStlGeometry) mesh.geometry.dispose();
             mesh.material.dispose();
             this.el.removeObject3D('mesh');
             if (typeof disposeCustomLabel === 'function') disposeCustomLabel(this.el);
@@ -1047,28 +1047,32 @@
 
       // One shared hover label for all LEGO / colour-bar points. (A text entity per point meant ~80 text meshes that were
       // rewritten on every change; on the headset that exhausted GPU memory after repeated button presses.)
-      // Label panel: text drawn on a 720x308 canvas; only as many rows as the text needs are shown (texture window + mesh height)
-      const LBL_W = 720, LBL_H = 308, LBL_ROW = 48, LBL_PLANE_W = 0.6;
+      // Label panel: text drawn on a 720x308 canvas; the box is cut to the text, centred above its anchor point
+      const LBL_W = 720, LBL_H = 308, LBL_ROW = 56, LBL_PLANE_W = 0.75, LBL_PLANE_H = LBL_PLANE_W * LBL_H / LBL_W;
       function makeLabelMesh(renderOrder) {
         const THREE = AFRAME.THREE;
         const cv = document.createElement('canvas'); cv.width = LBL_W; cv.height = LBL_H;
         const tex = new THREE.CanvasTexture(cv);
         tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
-        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(LBL_PLANE_W, LBL_PLANE_W * LBL_H / LBL_W),
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(LBL_PLANE_W, LBL_PLANE_H),
           new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthTest: false }));
-        mesh.renderOrder = renderOrder; mesh.position.x = LBL_PLANE_W / 2;   // left edge sits at the anchor point
+        mesh.renderOrder = renderOrder;
         return { cv, tex, mesh };
       }
       function paintLabel(L, text) {
-        const lines = text.split('\n'), c = L.cv.getContext('2d');
-        const h = Math.min(LBL_H, 22 + lines.length * LBL_ROW), f = h / LBL_H;
+        const lines = text.replace('  Rec.709', '\nRec.709').split('\n'), c = L.cv.getContext('2d');
+        const font = i => (i === 0 ? 'bold ' : '') + '46px sans-serif';
+        let mw = 0; lines.forEach((ln, i) => { c.font = font(i); mw = Math.max(mw, c.measureText(ln).width); });
+        const w = Math.min(LBL_W, Math.ceil(mw) + 36), h = Math.min(LBL_H, 28 + lines.length * LBL_ROW);
+        const fx = w / LBL_W, fy = h / LBL_H;
         c.clearRect(0, 0, LBL_W, LBL_H);
-        c.fillStyle = 'rgba(11,15,25,0.9)'; c.fillRect(0, 0, LBL_W, h);
-        c.strokeStyle = '#64748b'; c.lineWidth = 3; c.strokeRect(1.5, 1.5, LBL_W - 3, h - 3);
+        c.fillStyle = 'rgba(11,15,25,0.92)'; c.fillRect(0, 0, w, h);
+        c.strokeStyle = '#94a3b8'; c.lineWidth = 3; c.strokeRect(1.5, 1.5, w - 3, h - 3);
         c.fillStyle = '#ffffff'; c.textBaseline = 'top'; c.textAlign = 'left';
-        lines.forEach((ln, i) => { c.font = (i === 0 ? 'bold ' : '') + '38px sans-serif'; c.fillText(ln, 16, 12 + i * LBL_ROW); });
-        L.tex.repeat.set(1, f); L.tex.offset.set(0, 1 - f);
-        L.mesh.scale.y = f; L.mesh.position.y = (f - 1) * LBL_PLANE_W * LBL_H / LBL_W / 2;   // keep the bottom edge fixed
+        lines.forEach((ln, i) => { c.font = font(i); c.fillText(ln, 18, 14 + i * LBL_ROW); });
+        L.tex.repeat.set(fx, fy); L.tex.offset.set(0, 1 - fy);
+        L.mesh.scale.set(fx, fy, 1);
+        L.mesh.position.set(0, LBL_PLANE_H * fy / 2, 0);   // centred over the anchor, bottom edge on it
         L.tex.needsUpdate = true;
       }
       let hoverEl = null, hoverMesh = null, hoverTex = null, hoverCtx = null, hoverHolder = null, hoverL = null;
@@ -1094,7 +1098,7 @@
         paintLabel(hoverL, labelText(el));
         const p = el.object3D.position;
         hoverEl = el;
-        hoverHolder.object3D.position.set(p.x + 0.06, p.y + 0.06, p.z);
+        hoverHolder.object3D.position.set(p.x, p.y + 0.07, p.z);
         hoverMesh.visible = true;
       }
       function hideHoverLabel(el) {
@@ -1115,7 +1119,7 @@
           const { cv, tex, mesh: m } = makeLabelMesh(15);
           const holder = document.createElement('a-entity');   // billboard component keeps the label facing the viewer
           holder.setAttribute('billboard', '');
-          holder.setAttribute('position', '0.06 0.06 0');
+          holder.setAttribute('position', '0 0.07 0');
           holder.object3D.add(m);
           el.appendChild(holder);
           el._lbl = { mesh: m, holder, cv, tex, text: '', last: 0, timer: null };
@@ -1152,7 +1156,7 @@
         }
         if (el._hex !== hex) { el._hex = hex; el.setAttribute('stl-mesh', 'color', hex); }
         const ps = pointScale();
-        if (el._lbl) { el._lbl.holder.object3D.scale.setScalar(1 / ps); el._lbl.holder.object3D.position.set(0.06 / ps, 0.06 / ps, 0); }   // same label size and offset whatever the point scale
+        if (el._lbl) { el._lbl.holder.object3D.scale.setScalar(1 / ps); el._lbl.holder.object3D.position.set(0, 0.07 / ps, 0); }   // same label size and offset whatever the point scale
         setCustomLabel(el, `Custom Point\n${sp.text(xyz, STATE.white)}\nHex:${hex}\n${gamutLine(xyz)}`);
         if (el._lbl) el._lbl.holder.object3D.scale.setScalar(1 / ps);
       }
@@ -1580,13 +1584,32 @@
         };
         const show = () => {
           const box = document.getElementById('diag'); if (!box) return;
-          const a = read().filter(x => x.kind !== 'exit-vr' || x.msg === 'session ended');
+          const a = read();
           if (!a.length) { box.style.display = 'none'; return; }
           box.style.display = 'block';
           box.innerHTML = '<b>Diagnostics</b> (<a href="#" id="diag-clear" style="color:#fbbf24">clear</a>)<br>' +
-            a.slice(-4).map(x => `${x.t} ${x.vr ? '[VR] ' : ''}${x.kind}: ${x.msg}${x.heapMB ? ' (' + x.heapMB + ' MB)' : ''}`).join('<br>');
+            a.slice(-5).map(x => `${x.t} ${x.vr ? '[VR] ' : ''}${x.kind}: ${x.msg}${x.heapMB ? ' (' + x.heapMB + ' MB)' : ''}`).join('<br>');
           document.getElementById('diag-clear').onclick = ev => { ev.preventDefault(); try { localStorage.removeItem(KEY); } catch (e) {} show(); };
         };
+        // heartbeat: if the page is killed (e.g. out of memory) the last heartbeat tells us what state it was in
+        const HB = 'vrhb';
+        try {
+          const h = JSON.parse(localStorage.getItem(HB) || 'null');
+          if (h && !h.clean) log('unclean-exit', `last beat ${new Date(h.t).toISOString().slice(11, 19)} ${h.vr ? 'in VR' : 'desktop'}, ${h.space}, bars ${h.bars}, white ${h.white}, peak ${h.peak}, custom ${h.custom}, geom ${h.geom}, tex ${h.tex}, calls ${h.calls}, heap ${h.heap} MB`);
+        } catch (e) {}
+        const beat = (clean) => {
+          try {
+            const sc = document.querySelector('a-scene'), r = sc && sc.renderer;
+            localStorage.setItem(HB, JSON.stringify({ t: Date.now(), clean: !!clean, vr: !!(sc && sc.is && sc.is('vr-mode')),
+              heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
+              geom: r ? r.info.memory.geometries : null, tex: r ? r.info.memory.textures : null, calls: r ? r.info.render.calls : null,
+              space: STATE.space, bars: STATE.showBars ? STATE.barsSel : 'off', white: STATE.white, peak: STATE.peak2020,
+              custom: document.querySelectorAll('[draggable-point]').length }));
+          } catch (e) {}
+        };
+        setInterval(() => beat(false), 3000);
+        window.addEventListener('pagehide', () => beat(true));
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') beat(true); });
         window.addEventListener('load', () => { hook(); setTimeout(show, 600); });
         window.addEventListener('beforeunload', () => {});
       })();
