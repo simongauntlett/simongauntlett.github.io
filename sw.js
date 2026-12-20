@@ -1,5 +1,5 @@
 // Bump CACHE whenever you redeploy so devices pick up the new version.
-const CACHE = 'cielab-vr-v13';
+const CACHE = 'cielab-vr-v14';
 const ASSETS = [
   './',
   './index.html',
