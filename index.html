@@ -1048,8 +1048,8 @@
 
       // One shared hover label for all LEGO / colour-bar points. (A text entity per point meant ~80 text meshes that were
       // rewritten on every change; on the headset that exhausted GPU memory after repeated button presses.)
-      // Label panel: text drawn on a 720x308 canvas; the box is cut to the text, centred above its anchor point
-      const LBL_W = 720, LBL_H = 308, LBL_ROW = 56, LBL_PLANE_W = 0.75, LBL_PLANE_H = LBL_PLANE_W * LBL_H / LBL_W;
+      // Label panel: text drawn on a 900x420 canvas (up to 7 rows); the box is cut to the text, centred above its anchor point
+      const LBL_W = 900, LBL_H = 420, LBL_ROW = 56, LBL_PLANE_W = 0.94, LBL_PLANE_H = LBL_PLANE_W * LBL_H / LBL_W;
       function makeLabelMesh(renderOrder) {
         const THREE = AFRAME.THREE;
         const cv = document.createElement('canvas'); cv.width = LBL_W; cv.height = LBL_H;
@@ -1063,8 +1063,11 @@
       }
       function paintLabel(L, text) {
         const lines = text.replace('  Rec.709', '\nRec.709').split('\n'), c = L.cv.getContext('2d');
-        const font = i => (i === 0 ? 'bold ' : '') + '46px sans-serif';
+        let px = 46;
+        const font = i => (i === 0 ? 'bold ' : '') + px + 'px sans-serif';
         let mw = 0; lines.forEach((ln, i) => { c.font = font(i); mw = Math.max(mw, c.measureText(ln).width); });
+        if (mw > LBL_W - 36) { px = Math.floor(px * (LBL_W - 36) / mw); mw = LBL_W - 36; }     // very long line: shrink the text rather than cut it off
+        if (lines.length > 7) lines.length = 7;
         const w = Math.min(LBL_W, Math.ceil(mw) + 36), h = Math.min(LBL_H, 28 + lines.length * LBL_ROW);
         const fx = w / LBL_W, fy = h / LBL_H;
         c.clearRect(0, 0, LBL_W, LBL_H);
@@ -1602,7 +1605,7 @@
           } catch (e) {}
         };
         window.addEventListener('error', e => log('error', `${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`));
-        window.addEventListener('unhandledrejection', e => log('rejection', (e.reason && e.reason.message) || e.reason));
+        window.addEventListener('unhandledrejection', e => { const m = String((e.reason && e.reason.message) || e.reason); if (!/Failed to enter VR mode/.test(m)) log('rejection', m); });   // (the failed auto-enter is already shown in the status line)
         const hook = () => {
           const sc = document.querySelector('a-scene'); if (!sc) return;
           const wire = () => {
