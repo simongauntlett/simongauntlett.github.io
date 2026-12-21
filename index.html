@@ -1681,16 +1681,32 @@
               was = xs.visibilityState;
             });
           });
+          // A-Frame also wires every laser's cursor to the headset's session-wide select events, which fire for EITHER controller.
+          // That made the left laser click whatever it rested on whenever the right trigger was pulled. Detach them: each cursor then
+          // reacts only to its own hand's trigger (triggerdown / triggerup on its own entity).
+          sc.addEventListener('enter-vr', () => {
+            const strip = () => {
+              const xs = sc.xrSession || (sc.renderer && sc.renderer.xr && sc.renderer.xr.getSession && sc.renderer.xr.getSession());
+              if (!xs) return;
+              ['left-hand', 'right-hand'].forEach(id => {
+                const h = document.getElementById(id), c = h && h.components && h.components.cursor; if (!c) return;
+                xs.removeEventListener('selectstart', c.onCursorDown); xs.removeEventListener('selectend', c.onCursorUp);
+              });
+            };
+            strip(); setTimeout(strip, 0); setTimeout(strip, 300); setTimeout(strip, 1500);
+          });
+          sc.addEventListener('exit-vr', () => { setTimeout(() => { try { window._showDiag && window._showDiag(); } catch (e) {} }, 300); });
           sc.addEventListener('exit-vr', () => { log('exit-vr', `${window._userExitVR ? 'via Exit VR button' : 'NOT from the Exit VR button'}; ${snap()}`); window._userExitVR = false; });
           document.addEventListener('freeze', () => log('page-freeze', snap()));
         };
         const show = () => {
           const box = document.getElementById('diag'); if (!box) return;
           const a = read();
-          const pa = (window._prevActs || []).slice(-14);
+          const live = window._acts && window._acts.length;
+          const pa = (live ? window._acts : (window._prevActs || [])).slice(-16);
           if (!a.length && !pa.length) { box.style.display = 'none'; return; }
           box.style.display = 'block';
-          const actsHtml = pa.length ? '<br><b>Controller activity at end of last session</b> (L = left, R = right):<br>' + pa.join('  ') : '';
+          const actsHtml = pa.length ? '<br><b>Controller activity' + (live ? ' this session' : ' in the previous session') + '</b> (L = left, R = right):<br>' + pa.join('  ') : '';
           box.innerHTML = '<b>Diagnostics</b> (<a href="#" id="diag-clear" style="color:#fbbf24">clear</a>)<br>' +
             a.slice(-4).map(x => `${x.t} ${x.vr ? '[VR] ' : ''}${x.kind}: ${x.msg}${x.heapMB ? ' (' + x.heapMB + ' MB)' : ''}`).join('<br>') + actsHtml;
           document.getElementById('diag-clear').onclick = ev => { ev.preventDefault(); try { localStorage.removeItem(KEY); } catch (e) {} show(); };
@@ -1714,7 +1730,8 @@
         setInterval(() => beat(false), 3000);
         window.addEventListener('pagehide', () => beat(true));
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') beat(true); });
-        window.addEventListener('load', () => { hook(); setTimeout(show, 600); });
+        window._showDiag = show;
+        window.addEventListener('load', () => { hook(); setTimeout(show, 600); setInterval(() => { const sc = document.querySelector('a-scene'); if (!(sc && sc.is && sc.is('vr-mode'))) show(); }, 3000); });
         window.addEventListener('beforeunload', () => {});
       })();
       // ---- Built-in data (so the app works with no files and no network) ----
