@@ -1133,9 +1133,10 @@
       }
       // ICtCp spans half the range of the CIELAB view (+/-0.5 against +/-1), so the brick-shaped points are drawn at half size there
       const pointScale = () => STATE.space === 'ictcp' ? 0.5 : 1;
-      function attachHover(el) {
-        el.addEventListener('mouseenter', () => { showHoverLabel(el); el.object3D.scale.setScalar(pointScale() * 1.3); });
-        el.addEventListener('mouseleave', () => { hideHoverLabel(el); el.object3D.scale.setScalar(pointScale()); });
+      function attachHover(el, base) {
+        const b = base || pointScale;      // colour-bar spheres are always drawn at their natural size; brick points follow the space
+        el.addEventListener('mouseenter', () => { showHoverLabel(el); el.object3D.scale.setScalar(b() * 1.3); });
+        el.addEventListener('mouseleave', () => { hideHoverLabel(el); el.object3D.scale.setScalar(b()); });
       }
 
       function setCustomLabel(el, text) {
@@ -1269,7 +1270,7 @@
           el._title = p.title;
           el._sub = p.sub;
           el._xyzAbs = p.xyz;
-          attachHover(el);
+          attachHover(el, () => 1);
           container.appendChild(el);
         });
       }
@@ -1701,6 +1702,7 @@
         };
         const show = () => {
           const box = document.getElementById('diag'); if (!box) return;
+          box.style.display = 'none'; return;     // diagnostics panel switched off on the page (logging to localStorage continues quietly)
           const a = read();
           const live = window._acts && window._acts.length;
           const pa = (live ? window._acts : (window._prevActs || [])).slice(-16);
