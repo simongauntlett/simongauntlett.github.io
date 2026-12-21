@@ -873,12 +873,17 @@
             const hand = ce ? (ce.id === 'left-hand' ? 'L' : ce.id === 'right-hand' ? 'R' : '?') : 'mouse';
             const acts = (window._acts = window._acts || []);
             const now = performance.now(), last = (window._lastPanelClick = window._lastPanelClick || { t: -1e9, hand: '' });
+            const stamp = '+' + Math.round(now / 1000) + 's';
+            if (window._xrBackAt && now - window._xrBackAt < 1500) {
+              acts.push(this.data.action + '@' + hand + '(ignored: headset focus just returned)' + stamp); if (acts.length > 16) acts.shift();
+              return;                                   // the press that dismissed a system overlay must not act on a panel button
+            }
             if (last.hand && hand !== 'mouse' && last.hand !== hand && now - last.t < 400) {
-              acts.push(this.data.action + '@' + hand + '(ignored)'); if (acts.length > 16) acts.shift();
+              acts.push(this.data.action + '@' + hand + '(ignored)' + stamp); if (acts.length > 16) acts.shift();
               return;                                   // the other hand clicked a moment ago: treat this one as a sympathetic squeeze
             }
             last.t = now; last.hand = hand;
-            acts.push(this.data.action + '@' + hand); if (acts.length > 16) acts.shift();   // recent button presses, for diagnostics
+            acts.push(this.data.action + '@' + hand + stamp); if (acts.length > 16) acts.shift();   // recent button presses, for diagnostics
             if (fn) fn();
             el.object3D.scale.set(0.9, 0.9, 0.9);
             setTimeout(() => el.object3D.scale.set(1, 1, 1), 120);
@@ -1597,7 +1602,7 @@
       ['left-hand', 'right-hand'].forEach(id => {
         const h = document.getElementById(id); if (!h) return;
         ['triggerdown', 'gripdown'].forEach(ev => h.addEventListener(ev, () => {
-          const a = (window._acts = window._acts || []); a.push((ev === 'triggerdown' ? 'trig' : 'grip') + '@' + (id[0] === 'l' ? 'L' : 'R')); if (a.length > 16) a.shift();
+          const a = (window._acts = window._acts || []); a.push((ev === 'triggerdown' ? 'trig' : 'grip') + '@' + (id[0] === 'l' ? 'L' : 'R') + '+' + Math.round(performance.now() / 1000) + 's'); if (a.length > 16) a.shift();
         }));
       });
 
@@ -1647,11 +1652,16 @@
           };
           sc.hasLoaded ? wire() : sc.addEventListener('renderstart', wire);
           sc.setAttribute('diag-tick', '');
-          const snap = () => { const r = sc.renderer; return `worst frame ${recentMaxDt()} ms/10s, custom ${document.querySelectorAll('[draggable-point]').length}, bars ${STATE.showBars ? STATE.barsSel : 'off'}, ${STATE.space}, geom ${r ? r.info.memory.geometries : '?'}, tex ${r ? r.info.memory.textures : '?'}, heap ${performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : '?'} MB, last actions: ${(window._acts || []).slice(-10).join(',') || 'none'}`; };
+          const snap = () => { const r = sc.renderer; return `worst frame ${recentMaxDt()} ms/10s, custom ${document.querySelectorAll('[draggable-point]').length}, bars ${STATE.showBars ? STATE.barsSel : 'off'}, ${STATE.space}, geom ${r ? r.info.memory.geometries : '?'}, tex ${r ? r.info.memory.textures : '?'}, heap ${performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : '?'} MB, last actions: ${(window._acts || []).slice(-10).join(',') || 'none'}; now +${Math.round(performance.now() / 1000)}s`; };
           sc.addEventListener('enter-vr', () => {
             const xs = sc.renderer && sc.renderer.xr && sc.renderer.xr.getSession && sc.renderer.xr.getSession();
             if (!xs) return;
-            xs.addEventListener('visibilitychange', () => { if (xs.visibilityState !== 'visible') log('xr-visibility', `${xs.visibilityState}; ${snap()}`); });
+            let was = 'visible';
+            xs.addEventListener('visibilitychange', () => {
+              if (xs.visibilityState === 'visible') { window._xrBackAt = performance.now(); if (was !== 'visible') log('xr-visibility', `visible again (was ${was}); ${snap()}`); }
+              else log('xr-visibility', `${xs.visibilityState}; ${snap()}`);
+              was = xs.visibilityState;
+            });
           });
           sc.addEventListener('exit-vr', () => { log('exit-vr', `${window._userExitVR ? 'via Exit VR button' : 'NOT from the Exit VR button'}; ${snap()}`); window._userExitVR = false; });
           document.addEventListener('freeze', () => log('page-freeze', snap()));
