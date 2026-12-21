@@ -871,19 +871,23 @@
             // which controller made this click (for diagnostics, and so one hand's stray squeeze can't act on another button)
             const ce = evt.detail && evt.detail.cursorEl;
             const hand = ce ? (ce.id === 'left-hand' ? 'L' : ce.id === 'right-hand' ? 'R' : '?') : 'mouse';
-            const acts = (window._acts = window._acts || []);
+            const A = window._act || (() => {});
             const now = performance.now(), last = (window._lastPanelClick = window._lastPanelClick || { t: -1e9, hand: '' });
-            const stamp = '+' + Math.round(now / 1000) + 's';
             if (window._xrBackAt && now - window._xrBackAt < 1500) {
-              acts.push(this.data.action + '@' + hand + '(ignored: headset focus just returned)' + stamp); if (acts.length > 16) acts.shift();
+              A(this.data.action + '@' + hand + '(ignored: focus returned)');
               return;                                   // the press that dismissed a system overlay must not act on a panel button
             }
+            const td = (window._trigAt || {})[hand];
+            if ((hand === 'L' || hand === 'R') && !(td && now - td < 5000)) {
+              A(this.data.action + '@' + hand + '(ignored: no trigger press)');
+              return;                                   // a click that no trigger press on that hand led to is not a real press
+            }
             if (last.hand && hand !== 'mouse' && last.hand !== hand && now - last.t < 400) {
-              acts.push(this.data.action + '@' + hand + '(ignored)' + stamp); if (acts.length > 16) acts.shift();
+              A(this.data.action + '@' + hand + '(ignored: other hand)');
               return;                                   // the other hand clicked a moment ago: treat this one as a sympathetic squeeze
             }
             last.t = now; last.hand = hand;
-            acts.push(this.data.action + '@' + hand + stamp); if (acts.length > 16) acts.shift();   // recent button presses, for diagnostics
+            A(this.data.action + '@' + hand + '  CLICK');
             if (fn) fn();
             el.object3D.scale.set(0.9, 0.9, 0.9);
             setTimeout(() => el.object3D.scale.set(1, 1, 1), 120);
@@ -1601,9 +1605,16 @@
       // record trigger / grip presses per hand (diagnostics: shows whether a stray click came with a press on the other controller)
       ['left-hand', 'right-hand'].forEach(id => {
         const h = document.getElementById(id); if (!h) return;
-        ['triggerdown', 'gripdown'].forEach(ev => h.addEventListener(ev, () => {
-          const a = (window._acts = window._acts || []); a.push((ev === 'triggerdown' ? 'trig' : 'grip') + '@' + (id[0] === 'l' ? 'L' : 'R') + '+' + Math.round(performance.now() / 1000) + 's'); if (a.length > 16) a.shift();
+        const H = id[0] === 'l' ? 'L' : 'R';
+        ['triggerdown', 'triggerup', 'gripdown'].forEach(ev => h.addEventListener(ev, () => {
+          if (ev === 'triggerdown') (window._trigAt = window._trigAt || {})[H] = performance.now();
+          if (window._act) window._act((ev === 'triggerdown' ? 'trig' : ev === 'triggerup' ? 'release' : 'grip') + '@' + H);
         }));
+        // what is this laser pointing at? (logged only when it changes)
+        let seen = '';
+        const nameOf = el => { const c = el && el.components && el.components['vr-button']; return c ? c.data.action : (el && (el.id || el.className || el.tagName)) || ''; };
+        h.addEventListener('raycaster-intersection', e => { const els = (e.detail && e.detail.els) || []; const n = els.length ? nameOf(els[0]) : ''; if (n && n !== seen) { seen = n; if (window._act) window._act('aim@' + H + ':' + n); } });
+        h.addEventListener('raycaster-intersection-cleared', () => { if (seen) { seen = ''; if (window._act) window._act('aim@' + H + ':nothing'); } });
       });
 
       function initSpaces() {
@@ -1627,6 +1638,13 @@
       // ---- Diagnostics: remember errors / graphics-context loss so an unexpected exit from VR can be explained next time ----
       (function () {
         const KEY = 'vrdiag';
+        // controller activity log: every trigger/grip press, every change of what each laser is pointing at, every panel click. Kept in localStorage so it survives leaving VR.
+        window._act = (txt) => {
+          const a = (window._acts = window._acts || []);
+          a.push(txt + ' +' + Math.round(performance.now() / 1000) + 's'); if (a.length > 24) a.shift();
+          try { localStorage.setItem('vracts', JSON.stringify(a)); } catch (e) {}
+        };
+        try { window._prevActs = JSON.parse(localStorage.getItem('vracts') || '[]'); } catch (e) { window._prevActs = []; }
         AFRAME.registerComponent('diag-tick', {
           init() { this.win = []; },
           tick(t, dt) { const n = performance.now(); this.win.push([n, dt]); while (this.win.length && n - this.win[0][0] > 10000) this.win.shift(); }
@@ -1669,10 +1687,12 @@
         const show = () => {
           const box = document.getElementById('diag'); if (!box) return;
           const a = read();
-          if (!a.length) { box.style.display = 'none'; return; }
+          const pa = (window._prevActs || []).slice(-14);
+          if (!a.length && !pa.length) { box.style.display = 'none'; return; }
           box.style.display = 'block';
+          const actsHtml = pa.length ? '<br><b>Controller activity at end of last session</b> (L = left, R = right):<br>' + pa.join('  ') : '';
           box.innerHTML = '<b>Diagnostics</b> (<a href="#" id="diag-clear" style="color:#fbbf24">clear</a>)<br>' +
-            a.slice(-4).map(x => `${x.t} ${x.vr ? '[VR] ' : ''}${x.kind}: ${x.msg}${x.heapMB ? ' (' + x.heapMB + ' MB)' : ''}`).join('<br>');
+            a.slice(-4).map(x => `${x.t} ${x.vr ? '[VR] ' : ''}${x.kind}: ${x.msg}${x.heapMB ? ' (' + x.heapMB + ' MB)' : ''}`).join('<br>') + actsHtml;
           document.getElementById('diag-clear').onclick = ev => { ev.preventDefault(); try { localStorage.removeItem(KEY); } catch (e) {} show(); };
         };
         // heartbeat: if the page is killed (e.g. out of memory) the last heartbeat tells us what state it was in
