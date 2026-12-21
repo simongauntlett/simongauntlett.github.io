@@ -866,9 +866,19 @@
             peak: nextPeak,
             reset: () => { const nav = document.getElementById('rig').components['stick-nav']; if (nav) nav.resetView(); }
           };
-          el.addEventListener('click', () => {
+          el.addEventListener('click', (evt) => {
             const fn = actions[this.data.action];
-            const acts = (window._acts = window._acts || []); acts.push(this.data.action); if (acts.length > 12) acts.shift();   // recent button presses, for diagnostics
+            // which controller made this click (for diagnostics, and so one hand's stray squeeze can't act on another button)
+            const ce = evt.detail && evt.detail.cursorEl;
+            const hand = ce ? (ce.id === 'left-hand' ? 'L' : ce.id === 'right-hand' ? 'R' : '?') : 'mouse';
+            const acts = (window._acts = window._acts || []);
+            const now = performance.now(), last = (window._lastPanelClick = window._lastPanelClick || { t: -1e9, hand: '' });
+            if (last.hand && hand !== 'mouse' && last.hand !== hand && now - last.t < 400) {
+              acts.push(this.data.action + '@' + hand + '(ignored)'); if (acts.length > 16) acts.shift();
+              return;                                   // the other hand clicked a moment ago: treat this one as a sympathetic squeeze
+            }
+            last.t = now; last.hand = hand;
+            acts.push(this.data.action + '@' + hand); if (acts.length > 16) acts.shift();   // recent button presses, for diagnostics
             if (fn) fn();
             el.object3D.scale.set(0.9, 0.9, 0.9);
             setTimeout(() => el.object3D.scale.set(1, 1, 1), 120);
@@ -1528,7 +1538,22 @@
         updateReadout();
       }
 
-      function exitVRMode() { const sc = document.querySelector('a-scene'); window._userExitVR = true; if (sc.is('vr-mode')) sc.exitVR(); }
+      // Exit needs a second press within 2.5 s, so one stray click can never end the session
+      let _exitArmed = 0;
+      function exitVRMode() {
+        const sc = document.querySelector('a-scene');
+        if (!sc.is('vr-mode')) return;
+        const now = performance.now();
+        if (now - _exitArmed > 2500) {
+          _exitArmed = now;
+          setVrText('vr-exit-btn', 'Tap again to exit');
+          setTimeout(() => setVrText('vr-exit-btn', 'Exit VR'), 2500);
+          return;
+        }
+        _exitArmed = 0;
+        window._userExitVR = true;
+        sc.exitVR();
+      }
       const BARS_SELS = [['uhd', 'Type: ITU UHD HDR'], ['hd', 'Type: ITU HD SDR'], ['ebuhdr', 'Type: EBU HDR'], ['ebusdr', 'Type: EBU SDR'],
                          ['smptehdr', 'Type: SMPTE HDR'], ['smptesdr', 'Type: SMPTE SDR'], ['grey', 'Type: Greyscale']];
       const PEAKS = [1000, 4000, 10000];
@@ -1567,6 +1592,14 @@
         hoverMesh.visible = wasHv;
       }
       const hoverTexOf = () => hoverL.tex;
+
+      // record trigger / grip presses per hand (diagnostics: shows whether a stray click came with a press on the other controller)
+      ['left-hand', 'right-hand'].forEach(id => {
+        const h = document.getElementById(id); if (!h) return;
+        ['triggerdown', 'gripdown'].forEach(ev => h.addEventListener(ev, () => {
+          const a = (window._acts = window._acts || []); a.push((ev === 'triggerdown' ? 'trig' : 'grip') + '@' + (id[0] === 'l' ? 'L' : 'R')); if (a.length > 16) a.shift();
+        }));
+      });
 
       function initSpaces() {
         buildBars();
@@ -1614,7 +1647,7 @@
           };
           sc.hasLoaded ? wire() : sc.addEventListener('renderstart', wire);
           sc.setAttribute('diag-tick', '');
-          const snap = () => { const r = sc.renderer; return `worst frame ${recentMaxDt()} ms/10s, custom ${document.querySelectorAll('[draggable-point]').length}, bars ${STATE.showBars ? STATE.barsSel : 'off'}, ${STATE.space}, geom ${r ? r.info.memory.geometries : '?'}, tex ${r ? r.info.memory.textures : '?'}, heap ${performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : '?'} MB, last actions: ${(window._acts || []).slice(-6).join(',') || 'none'}`; };
+          const snap = () => { const r = sc.renderer; return `worst frame ${recentMaxDt()} ms/10s, custom ${document.querySelectorAll('[draggable-point]').length}, bars ${STATE.showBars ? STATE.barsSel : 'off'}, ${STATE.space}, geom ${r ? r.info.memory.geometries : '?'}, tex ${r ? r.info.memory.textures : '?'}, heap ${performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : '?'} MB, last actions: ${(window._acts || []).slice(-10).join(',') || 'none'}`; };
           sc.addEventListener('enter-vr', () => {
             const xs = sc.renderer && sc.renderer.xr && sc.renderer.xr.getSession && sc.renderer.xr.getSession();
             if (!xs) return;
